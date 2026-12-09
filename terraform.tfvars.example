@@ -1,0 +1,2 @@
+# Preencha somente se precisar usar outro nome globalmente único para o bucket.
+# bucket_name = "ourcar-shop-tfstate-nome-unico"
