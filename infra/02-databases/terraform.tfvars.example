@@ -1,0 +1,2 @@
+# Use o nome retornado por terraform output -raw bucket_name no bootstrap.
+state_bucket = "nome-do-bucket-bootstrap"
