@@ -50,11 +50,11 @@ As futuras stacks podem consultar os outputs por `terraform_remote_state` usando
 
 Informe duas AZs da região. O único NAT Gateway fica na primeira AZ e atende às duas subnets privadas. Para o VPC Link, configure o listener do ingress privado em TCP 80 ou 443. Associe o Security Group de EKS aos nodes ou workloads que precisam acessar o PostgreSQL.
 
-Configure o mesmo valor efetivo de `rds_publicly_accessible` na rede e na futura stack de bancos. Se omitido na rede, o padrão é privado em `prod` e `production` e público para desenvolvimento e avaliação. No modo público, preencha `db_admin_allowed_cidrs` com os IPv4 administrativos autorizados em `/32`. A lista começa vazia e só libera os IPs inseridos.
+Configure o mesmo valor efetivo de `rds_publicly_accessible` na rede e na stack de bancos. Se omitido na rede, o padrão é privado em `prod` e `production` e público para desenvolvimento e avaliação. No modo público, preencha `db_admin_allowed_cidrs` com os IPv4 administrativos autorizados em `/32`. A lista começa vazia e só libera os IPs inseridos.
 
 ## Ordem de implantação e desmontagem
 
-A fase atual entrega apenas a stack `01-network`. A tabela mostra a ordem prevista quando as cinco stacks estiverem implementadas.
+As stacks disponíveis são `01-network` e [`02-databases`](02-databases/README.md). A tabela mostra a ordem prevista quando as cinco stacks estiverem implementadas.
 
 | Operação | Ordem |
 | --- | --- |
