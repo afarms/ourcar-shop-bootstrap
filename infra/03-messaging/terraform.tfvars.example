@@ -1,0 +1,6 @@
+# Ajustes opcionais. Use os mesmos valores no plan, apply e destroy.
+# visibility_timeout_seconds          = 60
+# notification_lambda_timeout_seconds = 10
+# queue_retention_seconds             = 345600
+# dlq_retention_seconds               = 1209600
+# max_receive_count                   = 3
