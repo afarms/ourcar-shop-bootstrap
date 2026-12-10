@@ -11,6 +11,13 @@ jobs:
   verify-aws:
     runs-on: ubuntu-latest
     steps:
+      - name: Diagnóstico OIDC
+        run: |
+            echo "Repository exato: ${{ github.repository }}"
+            echo "Ref exata: ${{ github.ref }}"
+            echo "Role ARN: '${{ vars.AWS_ROLE_ARN }}'"
+            echo "Region: '${{ vars.AWS_REGION }}'"
+    
       - name: Autenticar na AWS via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
