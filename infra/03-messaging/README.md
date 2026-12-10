@@ -4,18 +4,12 @@ A stack provisiona cinco filas SQS Standard e suas DLQs, com state próprio e cr
 
 ## Terraform
 
-Use o bucket criado pelo bootstrap. Nesta pasta, monte um `backend.hcl` com o bucket, a região e a chave do state.
-
-```hcl
-bucket = "nome-do-bucket-bootstrap"
-region = "us-east-1"
-key    = "03-messaging/terraform.tfstate"
-```
+Inicialize o backend com o script abaixo e use a região real do bucket. O nome do bucket vem de `environments/state.tfvars.json`.
 
 Copie o exemplo do ambiente compartilhado para `environments/prod.tfvars` na raiz do repositório caso ainda não exista. Nesta pasta, use o `prod.tfvars` junto com o arquivo compartilhado. Os ajustes em `terraform.tfvars.example` são opcionais e podem ser copiados para `terraform.tfvars`.
 
 ```powershell
-terraform init "-backend-config=backend.hcl"
+..\Initialize-Backend.ps1 -Stack 03-messaging -Region us-east-1
 terraform plan "-var-file=../../environments/prod.tfvars" "-var-file=prod.tfvars" -out=messaging.tfplan
 terraform apply messaging.tfplan
 ```

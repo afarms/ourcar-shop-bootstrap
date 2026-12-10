@@ -5,19 +5,13 @@ A stack provisiona PostgreSQL 16 e duas tabelas DynamoDB on-demand. O RDS e o Dy
 ## Terraform
 
 1. Use o ambiente compartilhado `environments/prod.tfvars` da raiz do repositório. No arquivo local de variáveis da rede, defina `rds_publicly_accessible = true` e informe em `db_admin_allowed_cidrs` apenas os IPv4 administrativos autorizados, em `/32`. Aplique `01-network` antes desta stack.
-2. Nesta pasta, copie `terraform.tfvars.example` para `terraform.tfvars` e preencha `state_bucket` com o bucket criado pelo bootstrap. Configure o `backend.hcl` com o mesmo bucket e região. O state da rede deve estar em `01-network/terraform.tfstate`.
-
-```hcl
-bucket = "nome-do-bucket-bootstrap"
-region = "us-east-1"
-key    = "02-databases/terraform.tfstate"
-```
+2. Inicialize o backend com o script abaixo e use a região real do bucket. O arquivo compartilhado fornece o mesmo `state_bucket` ao remote state da rede em `01-network/terraform.tfstate`.
 
 A partir de `infra/02-databases`, use os mesmos arquivos de variáveis em todas as operações.
 
 ```powershell
-terraform init "-backend-config=backend.hcl"
-terraform plan "-var-file=../../environments/prod.tfvars" "-var-file=prod.tfvars" -out=databases.tfplan
+..\Initialize-Backend.ps1 -Stack 02-databases -Region us-east-1
+terraform plan "-var-file=../../environments/prod.tfvars" "-var-file=prod.tfvars" "-var-file=../../environments/state.tfvars.json" -out=databases.tfplan
 terraform apply databases.tfplan
 ```
 

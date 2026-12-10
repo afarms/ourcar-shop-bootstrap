@@ -1,2 +1,1 @@
-# Preencha somente se precisar usar outro nome globalmente único para o bucket.
-# bucket_name = "ourcar-shop-tfstate-nome-unico"
+# O bucket do bootstrap é definido em environments/state.tfvars.json (state_bucket).

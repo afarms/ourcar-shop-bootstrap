@@ -1,0 +1,4 @@
+# O bucket de state é definido em ../../environments/state.tfvars.json.
+
+# cors_allowed_origins     = ["https://app.example.com"]
+# eks_ingress_listener_arn = null

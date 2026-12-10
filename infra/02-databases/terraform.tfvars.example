@@ -1,2 +1,1 @@
-# Use o nome retornado por terraform output -raw bucket_name no bootstrap.
-state_bucket = "nome-do-bucket-bootstrap"
+# O bucket de state é definido em ../../environments/state.tfvars.json.

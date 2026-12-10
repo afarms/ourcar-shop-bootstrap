@@ -22,7 +22,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "state" {
-  bucket        = var.bucket_name
+  bucket        = var.state_bucket
   force_destroy = false
 
   lifecycle {
