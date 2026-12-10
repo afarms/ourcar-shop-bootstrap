@@ -21,7 +21,7 @@ Para chamadas de um frontend no navegador, defina `cors_allowed_origins` com as 
 Em `05-compute-eks`, leia os outputs desta stack via `terraform_remote_state` S3 com a chave `04-security-edge/terraform.tfstate`. Use `cognito_issuer_url` e `cognito_app_client_id` na configuração de validação JWT dos serviços. Use `cognito_user_pool_id` e `cognito_user_pool_arn` na configuração do Register e nas políticas IAM das operações administrativas autorizadas. Os outputs `cognito_groups` e `http_api_endpoint` fornecem os nomes dos grupos e a URL base da API.
 
 1. Aplique esta stack com `eks_ingress_listener_arn = null`. O VPC Link usa as subnets privadas e o SG definidos na rede. A API fica sem rotas de aplicação nesse estado.
-2. Em `05-compute-eks`, provisione um ingress privado com listener HTTP na porta 80 de um ALB ou NLB na mesma conta, região e VPC. Configure o ingress para receber tráfego do SG do VPC Link e rotear por path. Exponha o ARN do listener do ingress como output de compute.
+2. Após aplicar `05-compute-eks`, publique o Service do ingress HTTP privado. Use o DNS retornado pelo Service para localizar o load balancer e consultar o ARN do listener na porta 80, conforme o [procedimento de compute](../05-compute-eks/README.md#service-accounts-e-ingress).
 3. Após a criação do ingress, preencha `eks_ingress_listener_arn` no `terraform.tfvars` da stack de borda e reaplique. A integração é `HTTP_PROXY` via VPC Link e encaminha o path original ao ingress. Para desmontar o EKS, primeiro retorne o valor a `null` e reaplique esta stack para remover as rotas e a integração. [Integrações privadas de HTTP API](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-develop-integrations-private.html)
 
 ## Autenticação e rotas

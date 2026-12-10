@@ -41,8 +41,10 @@ resource "aws_eks_cluster" "this" {
   vpc_config {
     subnet_ids              = local.network.private_subnet_ids
     endpoint_private_access = true
-    endpoint_public_access  = length(var.eks_public_access_cidrs) > 0
-    public_access_cidrs     = length(var.eks_public_access_cidrs) > 0 ? var.eks_public_access_cidrs : null
+    endpoint_public_access  = var.endpoint_public_access || length(var.eks_public_access_cidrs) > 0
+    public_access_cidrs = length(var.eks_public_access_cidrs) > 0 ? var.eks_public_access_cidrs : (
+      var.endpoint_public_access ? ["0.0.0.0/0"] : null
+    )
   }
 
   depends_on = [aws_iam_role_policy_attachment.cluster]
