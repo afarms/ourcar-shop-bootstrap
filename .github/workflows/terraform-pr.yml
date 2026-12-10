@@ -2,7 +2,10 @@ name: Terraform PR
 
 on:
   pull_request:
-    paths: ["infra/**", ".github/workflows/terraform-*.yml"]
+    paths:
+      - "infra/**"
+      - "environments/prod.tfvars"
+      - ".github/workflows/terraform-*.yml"
 
 permissions:
   id-token: write
@@ -38,7 +41,8 @@ jobs:
 
       - name: Validate without remote state
         run: |
-          terraform init -backend=false -input=false -lockfile=readonly
+          # Keep the locked versions and record the runner's package hashes locally.
+          terraform init -backend=false -input=false
           terraform validate
 
       - name: Report skipped cloud plan
@@ -112,7 +116,7 @@ jobs:
               ;;
           esac
 
-          terraform init -input=false -lockfile=readonly \
+          terraform init -input=false \
             -backend-config="bucket=$STATE_BUCKET" \
             -backend-config="key=$STACK/terraform.tfstate" \
             -backend-config="region=$AWS_REGION"

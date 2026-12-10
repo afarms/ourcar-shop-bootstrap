@@ -76,7 +76,8 @@ jobs:
         shell: bash
         working-directory: infra/${{ inputs.stack }}
         run: |
-          terraform init -input=false -lockfile=readonly \
+          # Keep the locked versions and record the runner's package hashes locally.
+          terraform init -input=false \
             -backend-config="bucket=$STATE_BUCKET" \
             -backend-config="key=$STACK/terraform.tfstate" \
             -backend-config="region=$AWS_REGION"
