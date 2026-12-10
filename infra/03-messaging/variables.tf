@@ -66,7 +66,7 @@ variable "dlq_retention_seconds" {
 variable "max_receive_count" {
   description = "Número de recebimentos antes de a mensagem ser encaminhada à DLQ."
   type        = number
-  default     = 3
+  default     = 5
   nullable    = false
 
   validation {

@@ -28,8 +28,15 @@ variable "eks_kubernetes_version" {
   nullable    = false
 }
 
+variable "endpoint_public_access" {
+  description = "Habilita o endpoint público mesmo sem uma lista de IPv4 /32. O endpoint privado permanece ativo."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "eks_public_access_cidrs" {
-  description = "IPv4 /32 autorizados no endpoint público. Lista vazia usa somente o endpoint privado."
+  description = "IPv4 /32 autorizados no endpoint público. Uma lista preenchida habilita e restringe o endpoint público."
   type        = set(string)
   default     = []
   nullable    = false
