@@ -6,7 +6,7 @@ Use Terraform 1.10 ou superior e credenciais AWS com acesso ao ambiente. Cada pr
 
 O arquivo versionado `environments/prod.tfvars` define a região, o ambiente e o modo público do RDS para a avaliação acadêmica. Passe esse arquivo com `-var-file` em 01 e 02. Mantenha `rds_publicly_accessible` nessa fonte compartilhada, pois arquivos passados com `-var-file` prevalecem sobre `TF_VAR_*`.
 
-O bootstrap e as stacks 03–05 consomem somente `aws_region` e `environment` entre esses valores. Se receberem o arquivo inteiro, o Terraform emite um aviso sobre `rds_publicly_accessible` sem declaração. Para evitar o aviso na automação, forneça somente as duas entradas comuns a esses módulos, derivadas da mesma configuração de ambiente. Use o `prod.tfvars` de cada stack para entradas específicas versionadas.
+Os workflows passam `environments/prod.tfvars` e o `prod.tfvars` da stack, quando presente. O bootstrap e as stacks 03–05 usam apenas `aws_region` e `environment` do arquivo compartilhado. Nesses módulos, passar o arquivo inteiro gera um aviso sobre `rds_publicly_accessible` sem declaração. O aviso não impede a execução.
 
 ## Bucket de state
 
@@ -41,13 +41,31 @@ O modo público do RDS em prod vem de `environments/prod.tfvars` para a rede e a
 
 Em `05-compute-eks`, passe o `prod.tfvars` da stack para manter os endpoints público e privado ativos. Com `eks_public_access_cidrs` vazio, o endpoint público aceita origens IPv4 de toda a internet para atender aos IPs variáveis dos runners hospedados pelo GitHub. O Helm se autentica via IAM, e o principal precisa de autorização no cluster via EKS Access Entry. O criador do cluster recebe acesso inicial. Para um cluster existente criado por outra identidade, verifique o acesso da role do workflow antes de operar o Helm.
 
+## GitHub Actions
+
+Configure os valores abaixo em **Settings → Secrets and variables → Actions** do repositório `ourcar-shop-bootstrap`. Os workflows usam Terraform 1.14.7 e credenciais temporárias via OIDC.
+
+| Nome | Tipo | Uso |
+| --- | --- | --- |
+| `AWS_ROLE_ARN` | Variable | ARN da role AWS `ourcar-shop-github-terraform-role`. Obrigatório para dispatch e plan em PR com backend configurado. |
+| `AWS_REGION` | Variable | Região do backend S3 e da sessão AWS. Use `us-east-1`, igual a `environments/prod.tfvars`. |
+| `TF_STATE_BUCKET` | Variable | Bucket S3 existente. Use o mesmo bucket de `environments/state.tfvars.json`. Obrigatório para dispatch. Habilita a tentativa de plan autenticado em PR elegível. |
+| `DB_ADMIN_ALLOWED_CIDRS` | Secret | Opcional em 01. Lista JSON de IPv4 administrativos em `/32`, como `["203.0.113.10/32"]`. Sem valor, usa `[]`. |
+| `EKS_INGRESS_LISTENER_ARN` | Variable | Opcional em 04. ARN do listener interno. Ausente ou vazio na primeira implantação e na desconexão da borda. |
+| `SES_SENDER_EMAIL` | Variable ou Secret | Obrigatório em 05. A Variable tem precedência, com fallback para o Secret homônimo. Use o endereço real da identidade SES. |
+| `NOTIFICATION_CONSUMER_ENABLED` | Variable | Opcional em 05. Ausente ou vazio mantém o default `false`. Use `true` após publicar o handler funcional e validar o SES. |
+
+[Terraform PR](../.github/workflows/terraform-pr.yml) verifica formatação e valida as cinco stacks em paralelo com `init -backend=false`. O plan autenticado roda em PRs com branch no próprio repositório, exceto os do Dependabot, quando o bucket está configurado. Trate as branches internas elegíveis como código confiável, pois o plan executa o código do PR com a role AWS configurada. A trust policy OIDC precisa autorizar o contexto de PR, além da ref usada no dispatch, conforme a política da conta. Ausência confirmada de state upstream gera uma anotação e pula o plan da stack dependente. Erros de IAM, S3 ou do próprio plan falham no check.
+
+[Terraform manual](../.github/workflows/terraform-dispatch.yml) aceita `plan`, `apply` e `destroy` por stack. O apply executa o plano salvo na mesma execução, e o destroy exige `confirm_destroy` exatamente igual a `DESTROY-<stack>`, por exemplo `DESTROY-02-databases`. Os dispatches da mesma stack são serializados e o locking do backend S3 permanece ativo. O fluxo assume que o bucket do bootstrap já existe e que a role consegue ler os states upstream e operar os objetos `.tflock`, além das permissões de provisionamento. Execute a primeira implantação em ordem e aguarde o sucesso de cada apply antes de iniciar uma stack dependente.
+
 ## Ordem de implantação e desmontagem
 
 As stacks disponíveis são `01-network`, [`02-databases`](02-databases/README.md), [`03-messaging`](03-messaging/README.md), [`04-security-edge`](04-security-edge/README.md) e [`05-compute-eks`](05-compute-eks/README.md).
 
 | Operação | Ordem |
 | --- | --- |
-| `apply` | `01-network` → `02-databases` → `03-messaging` → `04-security-edge` → `05-compute-eks` |
-| `destroy` | `05-compute-eks` → `04-security-edge` → `03-messaging` → `02-databases` → `01-network` |
+| `apply` | `01-network` → `02-databases` → `03-messaging` → `04-security-edge` com listener vazio → `05-compute-eks` |
+| `destroy` | `apply` de `04-security-edge` com listener vazio → `destroy` de `05-compute-eks` → `04-security-edge` → `03-messaging` → `02-databases` → `01-network` |
 
-Associe a integração privada do API Gateway após a criação do ingress e desassocie-a antes de destruir o compute. Entre testes, desligue o compute quando precisar preservar bancos e filas. O NAT Gateway e o RDS continuam gerando cobrança enquanto estiverem provisionados.
+Depois de criar o ingress, configure o ARN em `EKS_INGRESS_LISTENER_ARN` e reaplique 04. Para desmontar, limpe essa Variable e reaplique 04 para remover a integração. Antes de destruir 05, remova o Service do ingress enquanto o controller estiver ativo, aguarde a remoção do load balancer e trate as imagens dos repositórios ECR conforme o [guia de compute](05-compute-eks/README.md). Confirme a retenção dos dados antes de destruir 02. Entre testes, desligue o compute quando precisar preservar bancos e filas. O NAT Gateway e o RDS continuam gerando cobrança enquanto estiverem provisionados.
