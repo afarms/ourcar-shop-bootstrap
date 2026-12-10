@@ -4,3 +4,8 @@
 !*.tfvars.example
 backend.hcl
 *.tfplan
+
+# Configuração prod versionada por stack.
+!/infra/02-databases/prod.tfvars
+!/infra/03-messaging/prod.tfvars
+!/infra/04-security-edge/prod.tfvars

@@ -11,9 +11,8 @@ variable "environment" {
   nullable    = false
 }
 
-variable "bucket_name" {
+variable "state_bucket" {
   description = "Nome globalmente único do bucket de state."
   type        = string
   nullable    = false
-  default     = "ourcar-shop-terraforms"
 }
