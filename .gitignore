@@ -9,3 +9,4 @@ backend.hcl
 !/infra/02-databases/prod.tfvars
 !/infra/03-messaging/prod.tfvars
 !/infra/04-security-edge/prod.tfvars
+!/infra/05-compute-eks/prod.tfvars

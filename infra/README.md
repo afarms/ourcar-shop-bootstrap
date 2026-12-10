@@ -46,7 +46,7 @@ Configure o mesmo valor efetivo de `rds_publicly_accessible` na rede e na stack 
 
 ## Ordem de implantação e desmontagem
 
-As stacks disponíveis são `01-network`, [`02-databases`](02-databases/README.md), [`03-messaging`](03-messaging/README.md) e [`04-security-edge`](04-security-edge/README.md). A tabela mostra a ordem prevista quando as cinco stacks estiverem implementadas.
+As stacks disponíveis são `01-network`, [`02-databases`](02-databases/README.md), [`03-messaging`](03-messaging/README.md), [`04-security-edge`](04-security-edge/README.md) e [`05-compute-eks`](05-compute-eks/README.md).
 
 | Operação | Ordem |
 | --- | --- |
