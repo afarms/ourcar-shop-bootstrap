@@ -1,0 +1,144 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sales-service
+  namespace: ourcar-shop
+  annotations:
+    eks.amazonaws.com/role-arn: REPLACE_IRSA_ROLE_ARN_SALES
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ourcar-shop-sales-service
+  namespace: ourcar-shop
+data:
+  SPRING_PROFILES_ACTIVE: prod
+  AWS_REGION: REPLACE_AWS_REGION
+  SERVER_PORT: "8082"
+  DB_HOST: REPLACE_RDS_ADDRESS
+  DB_PORT: "5432"
+  DB_USERNAME: sales_user
+  DB_SSL_ROOT_CERT: /etc/ourcar/rds/global-bundle.pem
+  COGNITO_USER_POOL_ID: REPLACE_COGNITO_USER_POOL_ID
+  COGNITO_APP_CLIENT_ID: REPLACE_COGNITO_APP_CLIENT_ID
+  SALES_COMMAND_QUEUE_URL: REPLACE_SALES_COMMAND_QUEUE_URL
+  ORCHESTRATOR_COMMAND_QUEUE_URL: REPLACE_ORCHESTRATOR_COMMAND_QUEUE_URL
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ourcar-shop-sales-service
+  namespace: ourcar-shop
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ourcar-shop-sales-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ourcar-shop-sales-service
+    spec:
+      serviceAccountName: sales-service
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: registry.invalid/ourcar-shop-sales-service:replace-me
+          ports:
+            - name: http
+              containerPort: 8082
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 150m
+              memory: 384Mi
+            limits:
+              cpu: 750m
+              memory: 768Mi
+          envFrom:
+            - configMapRef:
+                name: ourcar-shop-sales-service
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=60.0"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ourcar-shop-sales-service-secrets
+                  key: DB_PASSWORD
+          volumeMounts:
+            - name: rds-ca
+              mountPath: /etc/ourcar/rds
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+      volumes:
+        - name: rds-ca
+          configMap:
+            name: rds-ca
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ourcar-shop-sales-service
+  namespace: ourcar-shop
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: ourcar-shop-sales-service
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ourcar-shop-sales-service
+  namespace: ourcar-shop
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ourcar-shop-sales-service
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: AverageValue
+          averageValue: 512Mi
