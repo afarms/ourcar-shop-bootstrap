@@ -1,0 +1,69 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ourcar-shop-internal
+  namespace: ourcar-shop
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    alb.ingress.kubernetes.io/subnets: REPLACE_PRIVATE_SUBNET_IDS
+    alb.ingress.kubernetes.io/security-groups: REPLACE_INGRESS_FRONTEND_SECURITY_GROUP_ID
+    alb.ingress.kubernetes.io/manage-backend-security-group-rules: "true"
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+    alb.ingress.kubernetes.io/healthcheck-port: traffic-port
+    alb.ingress.kubernetes.io/success-codes: "200"
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /api/v1/buyers
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-register-service
+                port:
+                  name: http
+          - path: /api/v1/auth/confirm
+            pathType: Exact
+            backend:
+              service:
+                name: ourcar-shop-register-service
+                port:
+                  name: http
+          - path: /api/v1/auth/login
+            pathType: Exact
+            backend:
+              service:
+                name: ourcar-shop-register-service
+                port:
+                  name: http
+          - path: /api/v1/vehicle-models
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-inventory-service
+                port:
+                  name: http
+          - path: /api/v1/vehicle-units
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-inventory-service
+                port:
+                  name: http
+          - path: /api/v1/orders
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-sales-service
+                port:
+                  name: http
+          - path: /api/v1/webhooks/payments
+            pathType: Exact
+            backend:
+              service:
+                name: ourcar-shop-payment-service
+                port:
+                  name: http
