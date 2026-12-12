@@ -1,0 +1,47 @@
+name: CI · Kubernetes manifests
+
+on:
+  pull_request:
+    paths:
+      - 'k8s/**'
+      - '.github/workflows/k8s-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Kustomize / Kubernetes 1.35 schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KUBECTL_VERSION: v1.35.2
+      KUBERNETES_VERSION: 1.35.0
+      KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.7.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install verified kubectl
+        run: |
+          mkdir -p "$RUNNER_TEMP/kubectl-bin"
+          cd "$RUNNER_TEMP/kubectl-bin"
+          base="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64"
+          curl --fail --silent --show-error --location --retry 3 "$base/kubectl" --output kubectl
+          curl --fail --silent --show-error --location --retry 3 "$base/kubectl.sha256" --output kubectl.sha256
+          printf '%s  kubectl\n' "$(cat kubectl.sha256)" | sha256sum --check
+          chmod +x kubectl
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Render the Kustomize base
+        run: kubectl kustomize k8s/base > "$RUNNER_TEMP/ourcar-shop-k8s.yaml"
+      - name: Validate manifests and Secret templates
+        run: |
+          docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+            < "$RUNNER_TEMP/ourcar-shop-k8s.yaml"
+          docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary -kubernetes-version "$KUBERNETES_VERSION" \
+            < k8s/examples/secrets.yaml.example
