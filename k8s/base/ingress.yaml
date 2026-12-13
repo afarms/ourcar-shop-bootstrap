@@ -18,6 +18,34 @@ spec:
   rules:
     - http:
         paths:
+          - path: /docs/register
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-register-service
+                port:
+                  name: http
+          - path: /docs/inventory
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-inventory-service
+                port:
+                  name: http
+          - path: /docs/sales
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-sales-service
+                port:
+                  name: http
+          - path: /docs/payment
+            pathType: Prefix
+            backend:
+              service:
+                name: ourcar-shop-payment-service
+                port:
+                  name: http
           - path: /api/v1/buyers
             pathType: Prefix
             backend:

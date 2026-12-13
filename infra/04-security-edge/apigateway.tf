@@ -4,6 +4,10 @@ locals {
     "POST /api/v1/auth/confirm",
     "POST /api/v1/auth/login",
     "POST /api/v1/webhooks/payments",
+    "GET /docs/register/{proxy+}",
+    "GET /docs/inventory/{proxy+}",
+    "GET /docs/sales/{proxy+}",
+    "GET /docs/payment/{proxy+}",
   ])
 
   authenticated_routes = toset([

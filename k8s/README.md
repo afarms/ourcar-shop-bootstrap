@@ -105,6 +105,21 @@ Essa configuração operacional ficará como drift até ser declarada na stack 0
 4. Copie o ARN informado pelo job para a Variable `EKS_INGRESS_LISTENER_ARN` do Bootstrap e reaplique a stack 04. Se o listener estiver sendo provisionado, use os comandos de consulta abaixo.
 5. Confirme a identidade de remetente no SES e a capacidade de enviar aos destinatários previstos. Configure `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05 para ativar o mapeamento SQS. Revise a política de tags ECR após esse apply.
 
+## Swagger dos serviços HTTP
+
+Use a **Invoke URL** do API Gateway como base e acrescente o caminho do serviço.
+
+| Serviço | Swagger local | Swagger pelo API Gateway |
+| --- | --- | --- |
+| Register | `http://localhost:8081/swagger-ui.html` | `/docs/register/swagger-ui.html` |
+| Inventory | `http://localhost:8080/swagger-ui.html` | `/docs/inventory/swagger-ui.html` |
+| Sales | `http://localhost:8082/swagger-ui.html` | `/docs/sales/swagger-ui.html` |
+| Payment | `http://localhost:8084/swagger-ui.html` | `/docs/payment/swagger-ui.html` |
+
+Nos serviços com Cognito, cole o JWT em **Authorize** para executar as operações protegidas em **Try it out**. O Payment usa os cabeçalhos `X-Webhook-Timestamp` e `X-Webhook-Signature` no webhook. Calcule a assinatura sobre os bytes exatos do JSON que será enviado.
+
+Para publicar esses caminhos, publique as novas imagens dos quatro serviços, reaplique o Ingress pelo CD Kubernetes selecionando as versões desejadas e aplique a stack `04-security-edge` com `EKS_INGRESS_LISTENER_ARN` preenchido. O Swagger e os JSONs OpenAPI ficam acessíveis por GET, e as rotas de negócio mantêm as políticas de autenticação existentes.
+
 ## Renderizar e aplicar manualmente
 
 1. Provisione as stacks 01 a 05. Na inicialização da stack 04, deixe `EKS_INGRESS_LISTENER_ARN` vazio. Confirme que seu contexto aponta para o EKS correto e que a classe `alb`, AWS Load Balancer Controller e Metrics Server estão disponíveis.
