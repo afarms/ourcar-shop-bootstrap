@@ -68,6 +68,10 @@ spec:
           env:
             - name: JAVA_TOOL_OPTIONS
               value: "-XX:MaxRAMPercentage=60.0"
+            - name: SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE
+              value: "4"
+            - name: SPRING_DATASOURCE_HIKARI_MINIMUMIDLE
+              value: "1"
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
