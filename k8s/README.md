@@ -105,6 +105,12 @@ Essa configuração operacional ficará como drift até ser declarada na stack 0
 4. Copie o ARN informado pelo job para a Variable `EKS_INGRESS_LISTENER_ARN` do Bootstrap e reaplique a stack 04. Se o listener estiver sendo provisionado, use os comandos de consulta abaixo.
 5. Confirme a identidade de remetente no SES e a capacidade de enviar aos destinatários previstos. Configure `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05 para ativar o mapeamento SQS. Revise a política de tags ECR após esse apply.
 
+## Conexões PostgreSQL por pod
+
+Register, Inventory, Sales e Payment usam pools Hikari com no máximo quatro conexões e mínimo de uma conexão ociosa por pod. Os limites ficam no template dos Deployments para que a mudança seja aplicada por rollout. Com três réplicas por serviço, o teto dos quatro pools é 48. Com uma réplica adicional por serviço durante rollouts simultâneos, a estimativa sobe para 64, antes de conexões administrativas e pods antigos ainda em encerramento. Confira `max_connections` e `pg_stat_activity` no RDS antes de elevar esses limites.
+
+Se o RDS já estiver sem slots, priorize recuperar margem e aguarde cada rollout antes de iniciar outro. Confira os eventos do pod e o log anterior para distinguir saturação do banco de falhas na imagem ou nas probes.
+
 ## Swagger dos serviços HTTP
 
 Use a **Invoke URL** do API Gateway como base e acrescente o caminho do serviço.
