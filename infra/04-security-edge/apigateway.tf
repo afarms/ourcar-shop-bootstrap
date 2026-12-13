@@ -1,10 +1,14 @@
 locals {
   public_routes = toset([
     "POST /api/v1/buyers",
+    "POST /api/v1/auth/confirm",
+    "POST /api/v1/auth/login",
     "POST /api/v1/webhooks/payments",
   ])
 
   authenticated_routes = toset([
+    "GET /api/v1/buyers/{id}",
+    "PUT /api/v1/buyers/{id}",
     "GET /api/v1/vehicle-models",
     "GET /api/v1/vehicle-models/{id}",
     "POST /api/v1/vehicle-models",
@@ -13,6 +17,7 @@ locals {
     "POST /api/v1/vehicle-units",
     "PATCH /api/v1/vehicle-units/{id}",
     "POST /api/v1/orders",
+    "GET /api/v1/orders/{id}",
     "POST /api/v1/orders/{id}/cancel",
     "PATCH /api/v1/orders/{id}/pickup",
   ])
@@ -29,7 +34,7 @@ resource "aws_apigatewayv2_api" "this" {
 
     content {
       allow_origins = cors_configuration.value
-      allow_methods = ["GET", "POST", "PATCH", "OPTIONS"]
+      allow_methods = ["GET", "POST", "PUT", "PATCH", "OPTIONS"]
       allow_headers = ["authorization", "content-type", "idempotency-key"]
     }
   }
