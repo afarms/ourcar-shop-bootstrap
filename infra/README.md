@@ -47,9 +47,9 @@ Configure os valores abaixo em **Settings → Secrets and variables → Actions*
 
 | Nome | Tipo | Uso |
 | --- | --- | --- |
-| `AWS_ROLE_ARN` | Variable | ARN da role AWS `ourcar-shop-github-terraform-role`. Obrigatório para dispatch e plan em PR com backend configurado. |
+| `AWS_ROLE_ARN` | Variable | ARN da role OIDC do Bootstrap, usada pelo Terraform e pelo CD Kubernetes. Além dos subjects de Terraform, autorize o environment `prod` e conceda as permissões de CD e acesso ao EKS. |
 | `AWS_REGION` | Variable | Região do backend S3 e da sessão AWS. Use `us-east-1`, igual a `environments/prod.tfvars`. |
-| `TF_STATE_BUCKET` | Variable | Bucket S3 existente. Use o mesmo bucket de `environments/state.tfvars.json`. Obrigatório para dispatch. Habilita a tentativa de plan autenticado em PR elegível. |
+| `TF_STATE_BUCKET` | Variable | Bucket S3 existente. Use o mesmo bucket de `environments/state.tfvars.json`. Obrigatório para dispatch e CD Kubernetes. Habilita a tentativa de plan autenticado em PR elegível. |
 | `DB_ADMIN_ALLOWED_CIDRS` | Secret | Opcional em 01. Lista JSON de IPv4 administrativos em `/32`, como `["203.0.113.10/32"]`. Sem valor, usa `[]`. |
 | `EKS_INGRESS_LISTENER_ARN` | Variable | Opcional em 04. ARN do listener interno. Ausente ou vazio na primeira implantação e na desconexão da borda. |
 | `SES_SENDER_EMAIL` | Variable ou Secret | Obrigatório em 05. A Variable tem precedência, com fallback para o Secret homônimo. Use o endereço real da identidade SES. |
@@ -68,6 +68,6 @@ As stacks disponíveis são `01-network`, [`02-databases`](02-databases/README.m
 | `apply` | `01-network` → `02-databases` → `03-messaging` → `04-security-edge` com listener vazio → `05-compute-eks` |
 | `destroy` | `apply` de `04-security-edge` com listener vazio → `destroy` de `05-compute-eks` → `04-security-edge` → `03-messaging` → `02-databases` → `01-network` |
 
-Depois de provisionar as stacks, publique as imagens e a Lambda e aplique os manifests pelo CD de Kubernetes. Configure o ARN do listener HTTP do ALB interno em `EKS_INGRESS_LISTENER_ARN` e reaplique 04 para publicar as rotas, incluindo confirmação e login públicos e as consultas e edição autenticadas. O CORS inclui `PUT` quando há origens configuradas. Depois de confirmar o remetente SES, habilite `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05. Revise nesse plano a exceção de mutabilidade de `latest` nos cinco ECRs. [Configuração OIDC, Variables e ordem do primeiro deploy](../k8s/README.md#publicar-pelo-github-actions)
+O CD Kubernetes lê os outputs nos cinco objetos `<stack>/terraform.tfstate` do bucket. Os inputs da borda e do SES continuam sendo configurados nos workflows Terraform. Depois de provisionar as stacks, publique as imagens e a Lambda e aplique os manifests pelo CD de Kubernetes. Configure o ARN do listener HTTP do ALB interno em `EKS_INGRESS_LISTENER_ARN` e reaplique 04 para publicar as rotas, incluindo confirmação e login públicos e as consultas e edição autenticadas. O CORS inclui `PUT` quando há origens configuradas. Depois de confirmar o remetente SES, habilite `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05. Revise nesse plano a exceção de mutabilidade de `latest` nos cinco ECRs. [Configuração OIDC, Variables e ordem do primeiro deploy](../k8s/README.md#publicar-pelo-github-actions)
 
 Para desmontar, limpe `EKS_INGRESS_LISTENER_ARN` e reaplique 04 para remover a integração. Antes de destruir 05, remova o Ingress `ourcar-shop-internal` enquanto o controller estiver ativo, aguarde a remoção do ALB e trate as imagens dos repositórios ECR conforme o guia de compute. Confirme a retenção dos dados antes de destruir 02. O NAT Gateway e o RDS continuam gerando cobrança enquanto estiverem provisionados. [Guia de compute](05-compute-eks/README.md)

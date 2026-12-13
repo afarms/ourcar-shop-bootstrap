@@ -16,21 +16,27 @@ Todos os Deployments usam o usuário 10001, requests de 150m e 384 MiB, limites 
 
 Crie o environment `prod` nos sete repositórios e restrinja os deploys à branch `main`. Os workflows usam AWS OIDC, com `id-token: write` e `contents: read`. Configure as Variables abaixo no repositório ou no environment `prod`.
 
-| GitHub Variable | Repositórios | Valor ou origem |
+| Repositórios | GitHub Variables do CD | GitHub Secrets do CD |
 | --- | --- | --- |
-| `AWS_CD_ROLE_ARN`, `AWS_REGION` | Todos os sete | ARN da role de CD do repositório e região das stacks |
-| `EKS_CLUSTER_NAME` | Bootstrap e cinco Java | `05-compute-eks.eks_cluster_name` (`ourcar-shop-prod` no ambiente `prod`) |
-| `ECR_REPOSITORY_URLS`, `IRSA_ROLE_ARNS` | Bootstrap | Mapas de `terraform output -json ecr_repository_urls` e `terraform output -json irsa_role_arns` em 05. Use as chaves da tabela de serviços acima. |
-| `RDS_ADDRESS`, `RDS_PORT` | Bootstrap | `02-databases.rds_address` e `rds_port`. O padrão da porta é `5432`. |
-| `SAGA_STATE_TABLE_NAME` | Bootstrap | `02-databases.dynamodb_saga_table_name` |
-| `QUEUE_URLS` | Bootstrap | Mapa JSON de `terraform output -json queue_urls` em 03 |
-| `COGNITO_USER_POOL_ID`, `COGNITO_APP_CLIENT_ID` | Bootstrap | Outputs `cognito_user_pool_id` e `cognito_app_client_id` em 04 |
-| `PRIVATE_SUBNET_IDS` | Bootstrap | `01-network.private_subnet_ids`, como lista de IDs separados por vírgulas |
-| `INGRESS_FRONTEND_SECURITY_GROUP_ID` | Bootstrap | `05-compute-eks.ingress_frontend_security_group_id` |
-| `K8S_SECRETS_ARN` | Bootstrap | ARN do segredo de aplicação no Secrets Manager. Exigido ao aplicar. |
-| `EKS_INGRESS_LISTENER_ARN`, `NOTIFICATION_CONSUMER_ENABLED` | Bootstrap | Variables dos workflows Terraform. Preencha na sequência de implantação abaixo. |
+| `ourcar-shop-register-service`, `ourcar-shop-inventory-service`, `ourcar-shop-sales-service`, `ourcar-shop-orchestrator`, `ourcar-shop-payment-service` | `AWS_REGION`, `AWS_ROLE_ARN` | Nenhum |
+| `ourcar-shop-notification-lambda` | `AWS_REGION`, `AWS_ROLE_ARN` | Nenhum |
+| `ourcar-shop-bootstrap` | `AWS_REGION`, `AWS_ROLE_ARN`, `TF_STATE_BUCKET` | Nenhum |
 
-Os sete workflows de CD dispensam GitHub Secrets. Crie no Secrets Manager um segredo do tipo texto com um objeto JSON contendo `REGISTER_DB_PASSWORD`, `INVENTORY_DB_PASSWORD`, `SALES_DB_PASSWORD`, `PAYMENT_DB_PASSWORD` e `PAYMENT_WEBHOOK_SECRET`. Use as senhas dos usuários dedicados criados no PostgreSQL e um segredo de webhook de pelo menos 32 bytes em UTF-8. O workflow sincroniza quatro Secrets Kubernetes e inclui o segredo do webhook apenas no Secret de Payment. Após uma rotação de valores, reinicie de forma controlada os Deployments afetados para que os processos recarreguem as variáveis de ambiente.
+`AWS_REGION` é a região das stacks. `AWS_ROLE_ARN` identifica a role assumida pelo repositório via OIDC. Os ARNs podem variar por repositório. No Bootstrap, mantenha as três Variables no escopo do repositório para que os workflows Terraform também possam acessá-las. As entradas exclusivas do Terraform, como `SES_SENDER_EMAIL`, `EKS_INGRESS_LISTENER_ARN` e `NOTIFICATION_CONSUMER_ENABLED`, estão no [guia de infraestrutura](../infra/README.md#ordem-de-implantação-e-desmontagem).
+
+O `k8s-cd.yml` lê `<stack>/terraform.tfstate` para as cinco stacks de 01 a 05 no bucket `TF_STATE_BUCKET`. O estado é processado em memória. Os outputs preenchem a base em uma pasta temporária e as tags das imagens são resolvidas para digests no ECR. Remova as Variables manuais de infraestrutura e `K8S_SECRETS_ARN` após publicar o workflow atualizado.
+
+### Segredos da aplicação
+
+| Nome no AWS Secrets Manager | Chave no JSON |
+| --- | --- |
+| `ourcar-shop/prod/register-db` | `password` |
+| `ourcar-shop/prod/inventory-db` | `password` |
+| `ourcar-shop/prod/sales-db` | `password` |
+| `ourcar-shop/prod/payment-db` | `password` |
+| `ourcar-shop/prod/payment-webhook` | `PAYMENT_WEBHOOK_SECRET` |
+
+Reaproveite os segredos dos usuários já criados no PostgreSQL e cadastre o segredo do webhook com pelo menos 32 bytes em UTF-8. O Bootstrap mascara os valores, sincroniza quatro Kubernetes Secrets por server-side apply e injeta o segredo do webhook apenas no Payment. O segredo mestre gerenciado pelo RDS fica fora desse fluxo. Após uma rotação, reinicie os Deployments afetados para recarregar as variáveis de ambiente.
 
 ### Trust e permissões de CD
 
@@ -55,7 +61,7 @@ Crie ou reutilize o provedor IAM OIDC `token.actions.githubusercontent.com` com 
 }
 ```
 
-Use o mesmo formato de subject em `ourcar-shop-register-service`, `ourcar-shop-inventory-service`, `ourcar-shop-sales-service`, `ourcar-shop-orchestrator`, `ourcar-shop-payment-service`, `ourcar-shop-notification-lambda` e `ourcar-shop-bootstrap`, com o proprietário do respectivo repositório. O subject de um environment usa o nome do environment. A proteção da branch `main` deve ser configurada no GitHub. Atribua permissões por repositório.
+Use o mesmo formato de subject em `ourcar-shop-register-service`, `ourcar-shop-inventory-service`, `ourcar-shop-sales-service`, `ourcar-shop-orchestrator`, `ourcar-shop-payment-service`, `ourcar-shop-notification-lambda` e `ourcar-shop-bootstrap`, com o proprietário do respectivo repositório. O subject de um environment usa o nome do environment. A proteção da branch `main` deve ser configurada no GitHub. Atribua permissões por repositório. No Bootstrap, a role usada pelo Terraform também precisa confiar no subject de CD `repo:<owner>/ourcar-shop-bootstrap:environment:prod` e ter as permissões adicionais abaixo e acesso ao EKS. Preserve os subjects necessários aos workflows Terraform.
 
 | Role de CD | Permissões IAM | Escopo |
 | --- | --- | --- |
@@ -64,7 +70,9 @@ Use o mesmo formato de subject em `ourcar-shop-register-service`, `ourcar-shop-i
 | Java e Bootstrap | `eks:DescribeCluster` | ARN do EKS |
 | Lambda | `lambda:UpdateFunctionCode`, `lambda:GetFunctionConfiguration` | ARN de `ourcar-shop-notification-lambda` |
 | Bootstrap | `ecr:DescribeImages` | Cinco ECRs Java |
-| Bootstrap | `secretsmanager:GetSecretValue`; `kms:Decrypt` se usar chave KMS gerenciada pelo cliente | ARN do segredo de aplicação e da chave correspondente |
+| Bootstrap | `s3:GetObject` | Os cinco objetos `<stack>/terraform.tfstate` no bucket indicado por `TF_STATE_BUCKET` |
+| Bootstrap | `secretsmanager:GetSecretValue` | ARNs dos cinco segredos da tabela acima |
+| Bootstrap | `kms:Decrypt` quando houver chave KMS gerenciada pelo cliente | Chaves que protegem os states ou os cinco segredos |
 | Bootstrap | `elasticloadbalancing:DescribeLoadBalancers`, `elasticloadbalancing:DescribeListeners` | `*` |
 
 O cluster usa o modo de autenticação `API`. Um administrador deve criar uma EKS Access Entry do tipo `STANDARD` para cada role de CD Java e Bootstrap, associá-la a grupos Kubernetes e vincular os grupos a RBAC. Cada Java precisa de `get`, `patch`, `list` e `watch` em Deployments de `ourcar-shop` para consultar, atualizar e aguardar o rollout. O Bootstrap precisa de `get` e `patch` no namespace `ourcar-shop` no escopo do cluster. No namespace, conceda `get` e `patch` para ServiceAccounts, ConfigMaps, Secrets, Deployments, Services, HPAs e Ingresses, além de `list` e `watch` em Deployments. O apply server-side usa `PATCH`; conceda também `create` para provisionamento inicial. Um administrador pode pré-criar o namespace e o RoleBinding de Bootstrap para limitar a autorização com escopo de cluster. Se o endpoint Kubernetes for privado ou usar CIDRs restritos, execute os jobs de rollout em um runner com conectividade para ele.
@@ -73,7 +81,7 @@ O cluster usa o modo de autenticação `API`. Um administrador deve criar uma EK
 
 Para um ambiente que já criou o ECR `ourcar-shop-inventory-service`, execute o plan da stack 05 e confirme que o ECR, a política de lifecycle, a role IRSA e a política de mensageria são movidos para a chave `inventory-service` no state. Os blocos `moved` fazem essa migração no apply. A role conserva seu ARN físico, e a trust policy aponta para a ServiceAccount `ourcar-shop-inventory-service`. Se o ECR legado `vehicle-inventory-service` já foi excluído, o refresh remove a referência e a configuração atual deixa de gerenciá-lo.
 
-Após aplicar, atualize as GitHub Variables `ECR_REPOSITORY_URLS` e `IRSA_ROLE_ARNS` com os novos outputs JSON da stack 05. A chave passa a ser `inventory-service` nos dois mapas. Confira a exceção de `latest` no ECR antes de publicar imagens.
+Após aplicar, confirme que a chave `inventory-service` está nos outputs `ecr_repository_urls` e `irsa_role_arns`. O CD lê os dois mapas do state da stack 05. Confira a exceção de `latest` no ECR antes de publicar imagens.
 
 ### Preparar as tags do ECR
 
@@ -91,9 +99,9 @@ Essa configuração operacional ficará como drift até ser declarada na stack 0
 
 ### Primeiro deploy
 
-1. Provisione as stacks 01 a 05 e os bancos e usuários dedicados. Aplique a atualização da stack 04 com `EKS_INGRESS_LISTENER_ARN` vazio se o ALB ainda não existir. Prepare o ECR, as roles OIDC, as Access Entries e o segredo de aplicação.
-2. Publique as imagens dos cinco serviços Java pelo CD. Para executar manualmente só build/push, mantenha `rollout=false`. Em ambiente com a identidade legada de Inventory, faça o rollout do Orchestrator compatível com as duas origens antes de atualizar o Inventory para `ourcar-shop-inventory-service`. Rode também o CD da Notification Lambda para publicar o ZIP sobre o stub.
-3. No Bootstrap, rode `k8s-cd.yml` na `main`. Os cinco inputs de tag aceitam `latest` por padrão ou uma tag por commit. O workflow resolve todas as tags para digests e valida os manifests com kubeconform. `dry_run=true` consulta o ECR e valida o render sem consultar o Secrets Manager ou o EKS. Rode com `dry_run=false` para aplicar o bundle CA, os Secrets e a base, e aguardar os cinco rollouts. Execute o CD de manifests em uma janela sem rollouts Java simultâneos.
+1. Provisione as stacks 01 a 05 e os bancos e usuários dedicados. Aplique a atualização da stack 04 com `EKS_INGRESS_LISTENER_ARN` vazio se o ALB ainda não existir. Prepare o ECR, as roles OIDC, as Access Entries e os cinco segredos de aplicação.
+2. Publique as imagens dos cinco serviços Java pelo CD. Para executar manualmente só build/push, selecione `deploy_to_eks=false`. Em ambiente com a identidade legada de Inventory, faça o rollout do Orchestrator compatível com as duas origens antes de atualizar o Inventory para `ourcar-shop-inventory-service`. Rode também o CD da Notification Lambda para publicar o ZIP sobre o stub.
+3. No Bootstrap, rode `k8s-cd.yml` na `main`. Os cinco inputs `*_image_tag` aceitam `latest` ou uma tag de commit. Use `dry_run=true` para consultar o S3 e ECR, validar com kubeconform e executar `kubectl apply --dry-run=server`. Se o namespace ainda não existir, o job usa `--dry-run=client`. O dry run dispensa a leitura dos cinco segredos. Rode com `dry_run=false` (padrão) para aplicar o bundle CA, os Secrets e a base e aguardar os rollouts. Execute em uma janela sem rollouts Java simultâneos.
 4. Copie o ARN informado pelo job para a Variable `EKS_INGRESS_LISTENER_ARN` do Bootstrap e reaplique a stack 04. Se o listener estiver sendo provisionado, use os comandos de consulta abaixo.
 5. Confirme a identidade de remetente no SES e a capacidade de enviar aos destinatários previstos. Configure `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05 para ativar o mapeamento SQS. Revise a política de tags ECR após esse apply.
 
