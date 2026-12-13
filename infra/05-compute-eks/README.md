@@ -19,7 +19,9 @@ Use a região real do bucket. O script configura a chave `05-compute-eks/terrafo
 
 ## Service accounts e ingress
 
-Os nomes das service accounts no namespace `ourcar-shop` correspondem às chaves de `irsa_role_arns`. Na fase 4, anote cada uma com `eks.amazonaws.com/role-arn` e associe-a ao respectivo Deployment. O Register usa o App Client para `SignUp` e a role IRSA para consultar o usuário e atribuir o grupo `CUSTOMER` após a confirmação. Restrinja esse caminho de atribuição ao grupo `CUSTOMER` no serviço. O grupo `ADMIN` deve ser atribuído por uma operação administrativa. O IAM não autoriza `SignUp`, que usa o ID do App Client. [API SignUp do Cognito](https://docs.aws.amazon.com/botocore/latest/reference/services/cognito-idp/client/sign_up.html)
+Os nomes das ServiceAccounts no namespace `ourcar-shop` correspondem às chaves de `irsa_role_arns`, com uma exceção. O Inventory usa a chave `inventory-service` e a ServiceAccount `ourcar-shop-inventory-service`. O ECR do Inventory usa a mesma chave de output e conserva o nome `ourcar-shop-inventory-service`. Os blocos `moved` preservam o ECR e a role IRSA ao mudar seus endereços no state. [Migração do Inventory](../../k8s/README.md#atualizar-a-chave-do-inventory)
+
+Anote cada ServiceAccount com `eks.amazonaws.com/role-arn` e associe-a ao respectivo Deployment. O Register usa o App Client para `SignUp` e a role IRSA para consultar o usuário e atribuir o grupo `CUSTOMER` após a confirmação. Restrinja esse caminho de atribuição ao grupo `CUSTOMER` no serviço. O grupo `ADMIN` deve ser atribuído por uma operação administrativa. O IAM não autoriza `SignUp`, que usa o ID do App Client. [API SignUp do Cognito](https://docs.aws.amazon.com/botocore/latest/reference/services/cognito-idp/client/sign_up.html)
 
 O AWS Load Balancer Controller usa IRSA separada e a policy oficial da versão v2.14.1. O Metrics Server usa o chart oficial para publicar as métricas consumidas pelo HPA. [Instalação do controller](https://docs.aws.amazon.com/eks/latest/userguide/lbc-helm.html)
 

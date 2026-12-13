@@ -8,7 +8,7 @@ locals {
   ]
 
   service_messaging = {
-    ourcar-shop-inventory-service = {
+    inventory-service = {
       consume = "vehicle-inventory-command-queue"
       publish = ["orchestrator-command-queue"]
     }
@@ -28,7 +28,10 @@ locals {
 
   irsa_subjects = merge(
     { for name in keys(local.repositories) : name => "system:serviceaccount:ourcar-shop:${name}" },
-    { aws-load-balancer-controller = "system:serviceaccount:kube-system:aws-load-balancer-controller" }
+    {
+      inventory-service            = "system:serviceaccount:ourcar-shop:ourcar-shop-inventory-service"
+      aws-load-balancer-controller = "system:serviceaccount:kube-system:aws-load-balancer-controller"
+    }
   )
 
   sqs_kms_via_service      = "sqs.${var.aws_region}.${data.aws_partition.current.dns_suffix}"
@@ -38,7 +41,8 @@ locals {
 resource "aws_iam_role" "irsa" {
   for_each = local.irsa_subjects
 
-  name = "${local.cluster_name}-${each.key == "ourcar-shop-inventory-service" ? "vehicle-inventory-service" : each.key}"
+  # Keep the existing Inventory role ARN when moving its Terraform address.
+  name = "${local.cluster_name}-${each.key == "inventory-service" ? "vehicle-inventory-service" : each.key}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -47,9 +51,7 @@ resource "aws_iam_role" "irsa" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
-          "${local.oidc_condition_host}:sub" = each.key == "ourcar-shop-inventory-service" ? [
-            each.value, "system:serviceaccount:ourcar-shop:vehicle-inventory-service"
-          ] : [each.value]
+          "${local.oidc_condition_host}:sub" = [each.value]
           "${local.oidc_condition_host}:aud" = "sts.amazonaws.com"
         }
       }
@@ -63,8 +65,18 @@ moved {
 }
 
 moved {
+  from = aws_iam_role.irsa["ourcar-shop-inventory-service"]
+  to   = aws_iam_role.irsa["inventory-service"]
+}
+
+moved {
   from = aws_iam_role_policy.service_messaging["vehicle-inventory-service"]
   to   = aws_iam_role_policy.service_messaging["ourcar-shop-inventory-service"]
+}
+
+moved {
+  from = aws_iam_role_policy.service_messaging["ourcar-shop-inventory-service"]
+  to   = aws_iam_role_policy.service_messaging["inventory-service"]
 }
 
 resource "aws_iam_role_policy" "register" {

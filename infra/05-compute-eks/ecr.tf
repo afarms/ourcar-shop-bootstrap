@@ -1,16 +1,15 @@
 locals {
   repositories = {
-    register-service              = "ourcar-shop-register-service"
-    ourcar-shop-inventory-service = "ourcar-shop-inventory-service"
-    sales-service                 = "ourcar-shop-sales-service"
-    orchestrator                  = "ourcar-shop-orchestrator"
-    payment-service               = "ourcar-shop-payment-service"
+    register-service  = "ourcar-shop-register-service"
+    inventory-service = "ourcar-shop-inventory-service"
+    sales-service     = "ourcar-shop-sales-service"
+    orchestrator      = "ourcar-shop-orchestrator"
+    payment-service   = "ourcar-shop-payment-service"
   }
 }
 
 resource "aws_ecr_repository" "service" {
-  # Retain published images while the deployment switches to the new repository.
-  for_each = merge(local.repositories, { vehicle-inventory-service = "vehicle-inventory-service" })
+  for_each = local.repositories
 
   name                 = each.value
   image_tag_mutability = "IMMUTABLE"
@@ -22,6 +21,16 @@ resource "aws_ecr_repository" "service" {
   image_scanning_configuration {
     scan_on_push = true
   }
+}
+
+moved {
+  from = aws_ecr_repository.service["ourcar-shop-inventory-service"]
+  to   = aws_ecr_repository.service["inventory-service"]
+}
+
+moved {
+  from = aws_ecr_lifecycle_policy.service["ourcar-shop-inventory-service"]
+  to   = aws_ecr_lifecycle_policy.service["inventory-service"]
 }
 
 resource "aws_ecr_lifecycle_policy" "service" {

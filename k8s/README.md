@@ -2,20 +2,105 @@
 
 A base Kustomize cria o namespace `ourcar-shop`, as ServiceAccounts IRSA, os ConfigMaps, os Deployments, os Services ClusterIP, os HPAs e o Ingress interno. Os manifests aguardam as imagens, os valores da infraestrutura e os Secrets do ambiente.
 
-| Serviço | Porta | ServiceAccount e chave nos outputs de IRSA/ECR |
-| --- | ---: | --- |
-| Register | 8081 | `register-service` |
-| Inventory | 8080 | `ourcar-shop-inventory-service` |
-| Sales | 8082 | `sales-service` |
-| Orchestrator | 8083 | `orchestrator` |
-| Payment | 8084 | `payment-service` |
+| Serviço | Porta | ServiceAccount | Chave nos outputs de IRSA/ECR |
+| --- | ---: | --- | --- |
+| Register | 8081 | `register-service` | `register-service` |
+| Inventory | 8080 | `ourcar-shop-inventory-service` | `inventory-service` |
+| Sales | 8082 | `sales-service` | `sales-service` |
+| Orchestrator | 8083 | `orchestrator` | `orchestrator` |
+| Payment | 8084 | `payment-service` | `payment-service` |
 
 Todos os Deployments usam o usuário 10001, requests de 150m e 384 MiB, limites de 750m e 768 MiB e heap máximo de 60% do limite. O HPA começa com uma réplica, pode chegar a três e considera 70% do request de CPU e 512 MiB de memória média por pod. Esses valores são um ponto de partida para os nós `t3.medium`. CPU e memória disponíveis, conexões RDS e latência devem ser medidas no teste de carga, especialmente se vários serviços atingirem o máximo ao mesmo tempo. A liveness usa `/actuator/health/liveness`, a readiness usa `/actuator/health/readiness` e o startup permite cerca de 180 segundos. A readiness dos quatro serviços relacionais inclui o banco.
 
-## Renderizar e aplicar
+## Publicar pelo GitHub Actions
+
+Crie o environment `prod` nos sete repositórios e restrinja os deploys à branch `main`. Os workflows usam AWS OIDC, com `id-token: write` e `contents: read`. Configure as Variables abaixo no repositório ou no environment `prod`.
+
+| GitHub Variable | Repositórios | Valor ou origem |
+| --- | --- | --- |
+| `AWS_CD_ROLE_ARN`, `AWS_REGION` | Todos os sete | ARN da role de CD do repositório e região das stacks |
+| `EKS_CLUSTER_NAME` | Bootstrap e cinco Java | `05-compute-eks.eks_cluster_name` (`ourcar-shop-prod` no ambiente `prod`) |
+| `ECR_REPOSITORY_URLS`, `IRSA_ROLE_ARNS` | Bootstrap | Mapas de `terraform output -json ecr_repository_urls` e `terraform output -json irsa_role_arns` em 05. Use as chaves da tabela de serviços acima. |
+| `RDS_ADDRESS`, `RDS_PORT` | Bootstrap | `02-databases.rds_address` e `rds_port`. O padrão da porta é `5432`. |
+| `SAGA_STATE_TABLE_NAME` | Bootstrap | `02-databases.dynamodb_saga_table_name` |
+| `QUEUE_URLS` | Bootstrap | Mapa JSON de `terraform output -json queue_urls` em 03 |
+| `COGNITO_USER_POOL_ID`, `COGNITO_APP_CLIENT_ID` | Bootstrap | Outputs `cognito_user_pool_id` e `cognito_app_client_id` em 04 |
+| `PRIVATE_SUBNET_IDS` | Bootstrap | `01-network.private_subnet_ids`, como lista de IDs separados por vírgulas |
+| `INGRESS_FRONTEND_SECURITY_GROUP_ID` | Bootstrap | `05-compute-eks.ingress_frontend_security_group_id` |
+| `K8S_SECRETS_ARN` | Bootstrap | ARN do segredo de aplicação no Secrets Manager. Exigido ao aplicar. |
+| `EKS_INGRESS_LISTENER_ARN`, `NOTIFICATION_CONSUMER_ENABLED` | Bootstrap | Variables dos workflows Terraform. Preencha na sequência de implantação abaixo. |
+
+Os sete workflows de CD dispensam GitHub Secrets. Crie no Secrets Manager um segredo do tipo texto com um objeto JSON contendo `REGISTER_DB_PASSWORD`, `INVENTORY_DB_PASSWORD`, `SALES_DB_PASSWORD`, `PAYMENT_DB_PASSWORD` e `PAYMENT_WEBHOOK_SECRET`. Use as senhas dos usuários dedicados criados no PostgreSQL e um segredo de webhook de pelo menos 32 bytes em UTF-8. O workflow sincroniza quatro Secrets Kubernetes e inclui o segredo do webhook apenas no Secret de Payment. Após uma rotação de valores, reinicie de forma controlada os Deployments afetados para que os processos recarreguem as variáveis de ambiente.
+
+### Trust e permissões de CD
+
+Crie ou reutilize o provedor IAM OIDC `token.actions.githubusercontent.com` com a audiência `sts.amazonaws.com`. Use `sts:AssumeRoleWithWebIdentity` e restrinja `aud` e `sub` por igualdade. Exemplo para Inventory no GitHub de `afarms`, com o ID da conta AWS a preencher.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {
+      "Federated": "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+    },
+    "Action": "sts:AssumeRoleWithWebIdentity",
+    "Condition": {
+      "StringEquals": {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+        "token.actions.githubusercontent.com:sub": "repo:afarms/ourcar-shop-inventory-service:environment:prod"
+      }
+    }
+  }]
+}
+```
+
+Use o mesmo formato de subject em `ourcar-shop-register-service`, `ourcar-shop-inventory-service`, `ourcar-shop-sales-service`, `ourcar-shop-orchestrator`, `ourcar-shop-payment-service`, `ourcar-shop-notification-lambda` e `ourcar-shop-bootstrap`, com o proprietário do respectivo repositório. O subject de um environment usa o nome do environment. A proteção da branch `main` deve ser configurada no GitHub. Atribua permissões por repositório.
+
+| Role de CD | Permissões IAM | Escopo |
+| --- | --- | --- |
+| Java | `ecr:GetAuthorizationToken` | `*` |
+| Java | `ecr:DescribeRepositories`, `ecr:DescribeImages`, `ecr:BatchGetImage`, `ecr:BatchCheckLayerAvailability`, `ecr:InitiateLayerUpload`, `ecr:UploadLayerPart`, `ecr:CompleteLayerUpload`, `ecr:PutImage` | ECR do respectivo serviço |
+| Java e Bootstrap | `eks:DescribeCluster` | ARN do EKS |
+| Lambda | `lambda:UpdateFunctionCode`, `lambda:GetFunctionConfiguration` | ARN de `ourcar-shop-notification-lambda` |
+| Bootstrap | `ecr:DescribeImages` | Cinco ECRs Java |
+| Bootstrap | `secretsmanager:GetSecretValue`; `kms:Decrypt` se usar chave KMS gerenciada pelo cliente | ARN do segredo de aplicação e da chave correspondente |
+| Bootstrap | `elasticloadbalancing:DescribeLoadBalancers`, `elasticloadbalancing:DescribeListeners` | `*` |
+
+O cluster usa o modo de autenticação `API`. Um administrador deve criar uma EKS Access Entry do tipo `STANDARD` para cada role de CD Java e Bootstrap, associá-la a grupos Kubernetes e vincular os grupos a RBAC. Cada Java precisa de `get`, `patch`, `list` e `watch` em Deployments de `ourcar-shop` para consultar, atualizar e aguardar o rollout. O Bootstrap precisa de `get` e `patch` no namespace `ourcar-shop` no escopo do cluster. No namespace, conceda `get` e `patch` para ServiceAccounts, ConfigMaps, Secrets, Deployments, Services, HPAs e Ingresses, além de `list` e `watch` em Deployments. O apply server-side usa `PATCH`; conceda também `create` para provisionamento inicial. Um administrador pode pré-criar o namespace e o RoleBinding de Bootstrap para limitar a autorização com escopo de cluster. Se o endpoint Kubernetes for privado ou usar CIDRs restritos, execute os jobs de rollout em um runner com conectividade para ele.
+
+### Atualizar a chave do Inventory
+
+Para um ambiente que já criou o ECR `ourcar-shop-inventory-service`, execute o plan da stack 05 e confirme que o ECR, a política de lifecycle, a role IRSA e a política de mensageria são movidos para a chave `inventory-service` no state. Os blocos `moved` fazem essa migração no apply. A role conserva seu ARN físico, e a trust policy aponta para a ServiceAccount `ourcar-shop-inventory-service`. Se o ECR legado `vehicle-inventory-service` já foi excluído, o refresh remove a referência e a configuração atual deixa de gerenciá-lo.
+
+Após aplicar, atualize as GitHub Variables `ECR_REPOSITORY_URLS` e `IRSA_ROLE_ARNS` com os novos outputs JSON da stack 05. A chave passa a ser `inventory-service` nos dois mapas. Confira a exceção de `latest` no ECR antes de publicar imagens.
+
+### Preparar as tags do ECR
+
+A stack 05 provisiona ECR com todas as tags imutáveis. Antes do primeiro CD Java, um operador com `ecr:PutImageTagMutability` deve habilitar uma exceção exata para `latest` em cada um dos cinco repositórios. As tags por commit continuam imutáveis e o CD valida a política antes de publicar.
+
+```bash
+for service in register-service inventory-service sales-service orchestrator payment-service; do
+  aws ecr put-image-tag-mutability --repository-name "ourcar-shop-$service" \
+    --image-tag-mutability IMMUTABLE_WITH_EXCLUSION \
+    --image-tag-mutability-exclusion-filters filterType=WILDCARD,filter=latest
+done
+```
+
+Essa configuração operacional ficará como drift até ser declarada na stack 05. Revise o plano e restaure a exceção se um `apply` de 05 voltar para `IMMUTABLE`, inclusive ao habilitar o consumidor da Lambda. A role de CD precisa somente consultar essa configuração.
+
+### Primeiro deploy
+
+1. Provisione as stacks 01 a 05 e os bancos e usuários dedicados. Aplique a atualização da stack 04 com `EKS_INGRESS_LISTENER_ARN` vazio se o ALB ainda não existir. Prepare o ECR, as roles OIDC, as Access Entries e o segredo de aplicação.
+2. Publique as imagens dos cinco serviços Java pelo CD. Para executar manualmente só build/push, mantenha `rollout=false`. Em ambiente com a identidade legada de Inventory, faça o rollout do Orchestrator compatível com as duas origens antes de atualizar o Inventory para `ourcar-shop-inventory-service`. Rode também o CD da Notification Lambda para publicar o ZIP sobre o stub.
+3. No Bootstrap, rode `k8s-cd.yml` na `main`. Os cinco inputs de tag aceitam `latest` por padrão ou uma tag por commit. O workflow resolve todas as tags para digests e valida os manifests com kubeconform. `dry_run=true` consulta o ECR e valida o render sem consultar o Secrets Manager ou o EKS. Rode com `dry_run=false` para aplicar o bundle CA, os Secrets e a base, e aguardar os cinco rollouts. Execute o CD de manifests em uma janela sem rollouts Java simultâneos.
+4. Copie o ARN informado pelo job para a Variable `EKS_INGRESS_LISTENER_ARN` do Bootstrap e reaplique a stack 04. Se o listener estiver sendo provisionado, use os comandos de consulta abaixo.
+5. Confirme a identidade de remetente no SES e a capacidade de enviar aos destinatários previstos. Configure `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05 para ativar o mapeamento SQS. Revise a política de tags ECR após esse apply.
+
+## Renderizar e aplicar manualmente
 
 1. Provisione as stacks 01 a 05. Na inicialização da stack 04, deixe `EKS_INGRESS_LISTENER_ARN` vazio. Confirme que seu contexto aponta para o EKS correto e que a classe `alb`, AWS Load Balancer Controller e Metrics Server estão disponíveis.
-2. A partir de `ourcar-shop-bootstrap`, renderize a base com `kubectl kustomize k8s/base`. Gere uma cópia em `k8s/rendered/`, que é ignorada pelo Git, e preencha os placeholders nela. Use a tabela abaixo para o preenchimento manual ou para orientar a Fase 4.4. Use tags imutáveis ou digests.
+2. A partir de `ourcar-shop-bootstrap`, renderize a base com `kubectl kustomize k8s/base`. Gere uma cópia em `k8s/rendered/`, que é ignorada pelo Git, e preencha os placeholders nela. Use a tabela abaixo e informe tags imutáveis ou digests.
 3. Crie o namespace e o ConfigMap do bundle CA do RDS. Os quatro Deployments montam a chave `global-bundle.pem` em `/etc/ourcar/rds/global-bundle.pem` e usam TLS `verify-full`.
 
    ```powershell
@@ -56,7 +141,7 @@ Use o ARN do **listener** em `EKS_INGRESS_LISTENER_ARN` nas Variables do GitHub 
 
 ### Pendências de infraestrutura antes de expor a borda
 
-- Em 04, adicione `POST /api/v1/auth/confirm` e `POST /api/v1/auth/login` às rotas públicas. Adicione `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` às rotas com Cognito JWT. Inclua `PUT` no CORS se o frontend for de outra origem.
+- A stack 04 inclui `POST /api/v1/auth/confirm` e `POST /api/v1/auth/login` como rotas públicas e `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` com Cognito JWT. O CORS inclui `PUT` quando há origens configuradas. Aplique 04 com o listener configurado para publicar as rotas.
 - Em 02, confirme o bootstrap dos quatro bancos e usuários dedicados. A stack já define o GSI `status-paymentDeadline-index` com projeção `KEYS_ONLY` e TTL em `expiresAt`, usados pelo Orchestrator.
 - A documentação anterior de 05 descreve um NLB. Esta fase usa ALB interno com alvos IP, conforme os manifests. O Terraform existente fornece o controller e o SG de entrada.
 
