@@ -19,8 +19,8 @@ data:
   DB_PORT: "5432"
   DB_USERNAME: register_user
   DB_SSL_ROOT_CERT: /etc/ourcar/rds/global-bundle.pem
-  COGNITO_USER_POOL_ID: REPLACE_COGNITO_USER_POOL_ID
-  COGNITO_APP_CLIENT_ID: REPLACE_COGNITO_APP_CLIENT_ID
+  AUTH_ISSUER: REPLACE_AUTH_ISSUER
+  AUTH_SES_SENDER_EMAIL: REPLACE_AUTH_SES_SENDER_EMAIL
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -75,6 +75,11 @@ spec:
                 secretKeyRef:
                   name: ourcar-shop-register-service-secrets
                   key: DB_PASSWORD
+            - name: AUTH_JWT_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ourcar-shop-register-service-secrets
+                  key: AUTH_JWT_PRIVATE_KEY
           volumeMounts:
             - name: rds-ca
               mountPath: /etc/ourcar/rds

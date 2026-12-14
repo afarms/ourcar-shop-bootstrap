@@ -1,31 +1,6 @@
-output "cognito_user_pool_id" {
-  description = "ID do User Pool."
-  value       = aws_cognito_user_pool.this.id
-}
-
-output "cognito_user_pool_arn" {
-  description = "ARN do User Pool."
-  value       = aws_cognito_user_pool.this.arn
-}
-
-output "cognito_user_pool_endpoint" {
-  description = "Endpoint do User Pool sem o esquema HTTPS."
-  value       = aws_cognito_user_pool.this.endpoint
-}
-
-output "cognito_issuer_url" {
-  description = "URL do emissor JWT do Cognito."
-  value       = local.cognito_issuer_url
-}
-
-output "cognito_app_client_id" {
-  description = "ID do App Client público."
-  value       = aws_cognito_user_pool_client.this.id
-}
-
-output "cognito_groups" {
-  description = "Nomes dos grupos por chave lógica."
-  value       = { for name, group in aws_cognito_user_group.this : name => group.name }
+output "auth_issuer_url" {
+  description = "Emissor JWT do Register."
+  value       = local.auth_issuer
 }
 
 output "http_api_id" {

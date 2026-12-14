@@ -30,7 +30,7 @@ O `k8s-cd.yml` lê `<stack>/terraform.tfstate` para as cinco stacks de 01 a 05 n
 
 | Nome no AWS Secrets Manager | Chave no JSON |
 | --- | --- |
-| `ourcar-shop/prod/register-db` | `password` |
+| `ourcar-shop/prod/register-db` | `password`, `AUTH_JWT_PRIVATE_KEY` |
 | `ourcar-shop/prod/inventory-db` | `password` |
 | `ourcar-shop/prod/sales-db` | `password` |
 | `ourcar-shop/prod/payment-db` | `password` |
@@ -97,7 +97,14 @@ done
 
 Essa configuração operacional ficará como drift até ser declarada na stack 05. Revise o plano e restaure a exceção se um `apply` de 05 voltar para `IMMUTABLE`, inclusive ao habilitar o consumidor da Lambda. A role de CD precisa somente consultar essa configuração.
 
-### Primeiro deploy
+### Primeiro deploy com autenticação do Register
+
+1. Faça o apply da stack 04 para criar a HTTP API e da stack 05 para criar o EKS e as permissões do SES. Em instalação nova, deixe `EKS_INGRESS_LISTENER_ARN` vazio na primeira execução. A remoção do Cognito em um state antigo aparecerá como exclusão no plan. Confira a conta e o state antes de aplicar.
+2. Prepare a chave RSA pelo `make jwt-key` do Register e grave o valor no campo `AUTH_JWT_PRIVATE_KEY` do segredo `ourcar-shop/prod/register-db`. Preserve a chave `password` do RDS. Confirme a identidade remetente no SES. No sandbox, os destinatários do teste também precisam estar verificados.
+3. Publique as imagens do Register, Inventory e Sales e execute o CD do Bootstrap. O CD monta a chave privada somente no Register e os outros serviços consultam sua chave pública pelo Service interno.
+4. Após criar o Ingress, associe seu listener à stack 04 e reaplique. Teste o JWKS público em `/api/v1/auth/.well-known/jwks.json` antes de testar as rotas protegidas. Crie o primeiro admin conforme o [README do Register](../../ourcar-shop-register-service/README.md#primeiro-administrador-em-um-banco-novo).
+
+### Publicação completa
 
 1. Provisione as stacks 01 a 05 e os bancos e usuários dedicados. Aplique a atualização da stack 04 com `EKS_INGRESS_LISTENER_ARN` vazio se o ALB ainda não existir. Prepare o ECR, as roles OIDC, as Access Entries e os cinco segredos de aplicação.
 2. Publique as imagens dos cinco serviços Java pelo CD. Para executar manualmente só build/push, selecione `deploy_to_eks=false`. Em ambiente com a identidade legada de Inventory, faça o rollout do Orchestrator compatível com as duas origens antes de atualizar o Inventory para `ourcar-shop-inventory-service`. Rode também o CD da Notification Lambda para publicar o ZIP sobre o stub.
@@ -122,7 +129,7 @@ Use a **Invoke URL** do API Gateway como base e acrescente o caminho do serviço
 | Sales | `http://localhost:8082/swagger-ui.html` | `/docs/sales/swagger-ui.html` |
 | Payment | `http://localhost:8084/swagger-ui.html` | `/docs/payment/swagger-ui.html` |
 
-Nos serviços com Cognito, cole o JWT em **Authorize** para executar as operações protegidas em **Try it out**. O Payment usa os cabeçalhos `X-Webhook-Timestamp` e `X-Webhook-Signature` no webhook. Calcule a assinatura sobre os bytes exatos do JSON que será enviado.
+Nos serviços autenticados, cole o JWT em **Authorize** para executar as operações protegidas em **Try it out**. O Payment usa os cabeçalhos `X-Webhook-Timestamp` e `X-Webhook-Signature` no webhook. Calcule a assinatura sobre os bytes exatos do JSON que será enviado.
 
 Para publicar esses caminhos, publique as novas imagens dos quatro serviços, reaplique o Ingress pelo CD Kubernetes selecionando as versões desejadas e aplique a stack `04-security-edge` com `EKS_INGRESS_LISTENER_ARN` preenchido. O Swagger e os JSONs OpenAPI ficam acessíveis por GET, e as rotas de negócio mantêm as políticas de autenticação existentes.
 
@@ -151,7 +158,8 @@ Para publicar esses caminhos, publique as novas imagens dos quatro serviços, re
 | `REPLACE_RDS_ADDRESS` | `02-databases.rds_address`, o DNS sem a porta. Ajuste `DB_PORT` se `rds_port` diferir de 5432. |
 | `REPLACE_SAGA_STATE_TABLE_NAME` | `02-databases.dynamodb_saga_table_name` |
 | `REPLACE_*_COMMAND_QUEUE_URL` | `03-messaging.queue_urls` pelas chaves `orchestrator-command-queue`, `vehicle-inventory-command-queue`, `sales-command-queue`, `payment-command-queue` e `notification-command-queue` |
-| `REPLACE_COGNITO_USER_POOL_ID` e `REPLACE_COGNITO_APP_CLIENT_ID` | `04-security-edge.cognito_user_pool_id` e `cognito_app_client_id` |
+| `REPLACE_AUTH_ISSUER` | `04-security-edge.http_api_endpoint` seguido de `/api/v1/auth` |
+| `REPLACE_AUTH_SES_SENDER_EMAIL` | `05-compute-eks.ses_sender_email` |
 | `REPLACE_PRIVATE_SUBNET_IDS` | `01-network.private_subnet_ids`, com IDs separados por vírgula |
 | `REPLACE_INGRESS_FRONTEND_SECURITY_GROUP_ID` | `05-compute-eks.ingress_frontend_security_group_id` |
 
@@ -170,7 +178,7 @@ Use o ARN do **listener** em `EKS_INGRESS_LISTENER_ARN` nas Variables do GitHub 
 
 ### Pendências de infraestrutura antes de expor a borda
 
-- A stack 04 inclui `POST /api/v1/auth/confirm` e `POST /api/v1/auth/login` como rotas públicas e `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` com Cognito JWT. O CORS inclui `PUT` quando há origens configuradas. Aplique 04 com o listener configurado para publicar as rotas.
+- A stack 04 inclui `POST /api/v1/auth/confirm` e `POST /api/v1/auth/login` como rotas públicas e `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` com JWT do Register. O CORS inclui `PUT` quando há origens configuradas. Aplique 04 com o listener configurado para publicar as rotas.
 - Em 02, confirme o bootstrap dos quatro bancos e usuários dedicados. A stack já define o GSI `status-paymentDeadline-index` com projeção `KEYS_ONLY` e TTL em `expiresAt`, usados pelo Orchestrator.
 - A documentação anterior de 05 descreve um NLB. Esta fase usa ALB interno com alvos IP, conforme os manifests. O Terraform existente fornece o controller e o SG de entrada.
 
