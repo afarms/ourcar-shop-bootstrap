@@ -12,7 +12,12 @@ resource "aws_ecr_repository" "service" {
   for_each = local.repositories
 
   name                 = each.value
-  image_tag_mutability = "IMMUTABLE"
+  image_tag_mutability = "IMMUTABLE_WITH_EXCLUSION"
+
+  image_tag_mutability_exclusion_filter {
+    filter      = "latest"
+    filter_type = "WILDCARD"
+  }
 
   encryption_configuration {
     encryption_type = "AES256"
