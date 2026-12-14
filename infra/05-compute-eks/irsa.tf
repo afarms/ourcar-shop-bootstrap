@@ -1,3 +1,5 @@
+data "aws_caller_identity" "current" {}
+
 locals {
   sqs_consumer_actions = [
     "sqs:ChangeMessageVisibility",
@@ -86,9 +88,10 @@ resource "aws_iam_role_policy" "register" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = ["ses:SendEmail"]
-      Resource = aws_ses_email_identity.sender.arn
+      Effect = "Allow"
+      Action = ["ses:SendEmail"]
+      # SES also checks the recipient ARN when the recipient is a verified identity.
+      Resource = "arn:${data.aws_partition.current.partition}:ses:${var.aws_region}:${data.aws_caller_identity.current.account_id}:identity/*"
       Condition = {
         StringEquals = { "ses:FromAddress" = aws_ses_email_identity.sender.email }
       }
