@@ -80,18 +80,18 @@ moved {
 }
 
 resource "aws_iam_role_policy" "register" {
-  name = "cognito-user-pool"
+  name = "registration-email"
   role = aws_iam_role.irsa["register-service"].name
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect = "Allow"
-      Action = [
-        "cognito-idp:AdminGetUser",
-        "cognito-idp:AdminAddUserToGroup",
-      ]
-      Resource = local.edge.cognito_user_pool_arn
+      Effect   = "Allow"
+      Action   = ["ses:SendEmail"]
+      Resource = aws_ses_email_identity.sender.arn
+      Condition = {
+        StringEquals = { "ses:FromAddress" = aws_ses_email_identity.sender.email }
+      }
     }]
   })
 }

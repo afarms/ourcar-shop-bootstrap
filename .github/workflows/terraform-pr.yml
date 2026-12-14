@@ -70,7 +70,7 @@ jobs:
           upstream=()
           case "$STACK" in
             02-databases|04-security-edge) upstream=(01-network) ;;
-            05-compute-eks) upstream=(01-network 02-databases 03-messaging 04-security-edge) ;;
+            05-compute-eks) upstream=(01-network 02-databases 03-messaging) ;;
           esac
 
           missing_state=false

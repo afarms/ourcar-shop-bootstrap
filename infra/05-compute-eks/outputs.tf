@@ -42,13 +42,3 @@ output "ingress_frontend_security_group_id" {
   description = "Security Group a associar ao load balancer interno."
   value       = aws_security_group.ingress_frontend.id
 }
-
-output "cognito_issuer_url" {
-  description = "Emissor Cognito usado pelos microsserviços."
-  value       = local.edge.cognito_issuer_url
-}
-
-output "cognito_app_client_id" {
-  description = "Audiência Cognito usada pelos microsserviços."
-  value       = local.edge.cognito_app_client_id
-}

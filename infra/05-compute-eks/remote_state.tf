@@ -1,5 +1,5 @@
 data "terraform_remote_state" "upstream" {
-  for_each = toset(["01-network", "02-databases", "03-messaging", "04-security-edge"])
+  for_each = toset(["01-network", "02-databases", "03-messaging"])
 
   backend = "s3"
 
@@ -14,5 +14,4 @@ locals {
   network   = data.terraform_remote_state.upstream["01-network"].outputs
   databases = data.terraform_remote_state.upstream["02-databases"].outputs
   messaging = data.terraform_remote_state.upstream["03-messaging"].outputs
-  edge      = data.terraform_remote_state.upstream["04-security-edge"].outputs
 }

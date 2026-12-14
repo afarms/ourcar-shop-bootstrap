@@ -1,8 +1,15 @@
 locals {
+  auth_issuer = "${aws_apigatewayv2_api.this.api_endpoint}/api/v1/auth"
+
   public_routes = toset([
     "POST /api/v1/buyers",
     "POST /api/v1/auth/confirm",
     "POST /api/v1/auth/login",
+    "POST /api/v1/auth/resend-confirmation",
+    "POST /api/v1/auth/password-reset/request",
+    "POST /api/v1/auth/password-reset/confirm",
+    "GET /api/v1/auth/.well-known/openid-configuration",
+    "GET /api/v1/auth/.well-known/jwks.json",
     "POST /api/v1/webhooks/payments",
     "GET /docs/register/{proxy+}",
     "GET /docs/inventory/{proxy+}",
@@ -54,6 +61,25 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
 
+  dynamic "route_settings" {
+    for_each = local.ingress_enabled ? toset([
+      "POST /api/v1/buyers",
+      "POST /api/v1/auth/login",
+      "POST /api/v1/auth/confirm",
+      "POST /api/v1/auth/resend-confirmation",
+      "POST /api/v1/auth/password-reset/request",
+      "POST /api/v1/auth/password-reset/confirm",
+    ]) : toset([])
+
+    content {
+      route_key              = route_settings.value
+      throttling_burst_limit = 10
+      throttling_rate_limit  = 5
+    }
+  }
+
+  depends_on = [aws_apigatewayv2_route.public]
+
   access_log_settings {
     destination_arn = aws_cloudwatch_log_group.http_api.arn
     format = jsonencode({
@@ -67,13 +93,13 @@ resource "aws_apigatewayv2_stage" "default" {
 
 resource "aws_apigatewayv2_authorizer" "jwt" {
   api_id           = aws_apigatewayv2_api.this.id
-  name             = "ourcar-shop-cognito-jwt"
+  name             = "ourcar-shop-register-jwt"
   authorizer_type  = "JWT"
   identity_sources = ["$request.header.Authorization"]
 
   jwt_configuration {
-    issuer   = local.cognito_issuer_url
-    audience = [aws_cognito_user_pool_client.this.id]
+    issuer   = local.auth_issuer
+    audience = ["ourcar-shop-api"]
   }
 }
 
