@@ -30,22 +30,11 @@ resource "aws_iam_role_policy" "notification" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = local.sqs_consumer_actions
         Resource = local.notification_queue_arn
-      },
-      {
-        Effect   = "Allow"
-        Action   = "kms:Decrypt"
-        Resource = local.messaging.sqs_kms_key_arn
-        Condition = {
-          StringEquals = {
-            "kms:ViaService"                         = local.sqs_kms_via_service
-            "kms:EncryptionContext:aws:sqs:queuearn" = local.notification_queue_arn
-          }
-        }
       },
       {
         Effect   = "Allow"
@@ -76,7 +65,7 @@ resource "aws_iam_role_policy" "notification" {
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.notification.arn}:log-stream:*"
       }
-    ]
+    ], local.sqs_kms_statements)
   })
 }
 
