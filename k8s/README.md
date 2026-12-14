@@ -178,7 +178,13 @@ Use o ARN do **listener** em `EKS_INGRESS_LISTENER_ARN` nas Variables do GitHub 
 
 ### Pendências de infraestrutura antes de expor a borda
 
-- A stack 04 inclui `POST /api/v1/auth/confirm` e `POST /api/v1/auth/login` como rotas públicas e `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` com JWT do Register. O CORS inclui `PUT` quando há origens configuradas. Aplique 04 com o listener configurado para publicar as rotas.
+- A stack 04 inclui `POST /api/v1/auth/login` e as rotas públicas de recuperação de senha e `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` com JWT do Register. O CORS inclui `PUT` quando há origens configuradas. Aplique 04 com o listener configurado para publicar as rotas.
+
+### Publicar o cadastro sem confirmação de e-mail
+
+1. Publique o Sales primeiro. A criação de pedidos passa a aceitar o JWT de comprador com o e-mail cadastrado, inclusive tokens emitidos pela versão anterior do Register.
+2. Publique o Register em uma janela de manutenção. A migração Liquibase `000004` remove a coluna consultada pela versão anterior durante o login. Evite encaminhar tráfego às réplicas antigas durante essa migração. Contas, credenciais e códigos de recuperação existentes são preservados.
+3. Aplique a stack `04-security-edge` e publique o ingress pelo CD do Bootstrap para remover as duas rotas de confirmação do cadastro.
 - Em 02, confirme o bootstrap dos quatro bancos e usuários dedicados. A stack já define o GSI `status-paymentDeadline-index` com projeção `KEYS_ONLY` e TTL em `expiresAt`, usados pelo Orchestrator.
 - A documentação anterior de 05 descreve um NLB. Esta fase usa ALB interno com alvos IP, conforme os manifests. O Terraform existente fornece o controller e o SG de entrada.
 

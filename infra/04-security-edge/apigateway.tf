@@ -3,9 +3,7 @@ locals {
 
   public_routes = toset([
     "POST /api/v1/buyers",
-    "POST /api/v1/auth/confirm",
     "POST /api/v1/auth/login",
-    "POST /api/v1/auth/resend-confirmation",
     "POST /api/v1/auth/password-reset/request",
     "POST /api/v1/auth/password-reset/confirm",
     "GET /api/v1/auth/.well-known/openid-configuration",
@@ -65,8 +63,6 @@ resource "aws_apigatewayv2_stage" "default" {
     for_each = local.ingress_enabled ? toset([
       "POST /api/v1/buyers",
       "POST /api/v1/auth/login",
-      "POST /api/v1/auth/confirm",
-      "POST /api/v1/auth/resend-confirmation",
       "POST /api/v1/auth/password-reset/request",
       "POST /api/v1/auth/password-reset/confirm",
     ]) : toset([])
