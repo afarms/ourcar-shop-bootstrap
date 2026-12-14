@@ -55,9 +55,9 @@ resource "aws_iam_role_policy" "notification" {
       {
         Effect   = "Allow"
         Action   = ["ses:SendEmail", "ses:SendRawEmail"]
-        Resource = aws_ses_email_identity.sender.arn
+        Resource = "*"
         Condition = {
-          StringEquals = { "ses:FromAddress" = aws_ses_email_identity.sender.email }
+          StringEquals = { "ses:FromAddress" = var.ses_sender_email }
         }
       },
       {
