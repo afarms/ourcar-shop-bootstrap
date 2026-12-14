@@ -38,6 +38,24 @@ locals {
 
   sqs_kms_via_service      = "sqs.${var.aws_region}.${data.aws_partition.current.dns_suffix}"
   dynamodb_kms_via_service = "dynamodb.${var.aws_region}.${data.aws_partition.current.dns_suffix}"
+
+  sqs_kms_statements = [
+    {
+      Sid      = "UseSqsEncryptionKey"
+      Effect   = "Allow"
+      Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      Resource = local.messaging.sqs_kms_key_arn
+      Condition = {
+        StringEquals = { "kms:ViaService" = local.sqs_kms_via_service }
+      }
+    },
+    {
+      Sid      = "DescribeSqsEncryptionKey"
+      Effect   = "Allow"
+      Action   = "kms:DescribeKey"
+      Resource = local.messaging.sqs_kms_key_arn
+    }
+  ]
 }
 
 resource "aws_iam_role" "irsa" {
@@ -107,7 +125,7 @@ resource "aws_iam_role_policy" "service_messaging" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = local.sqs_consumer_actions
@@ -117,30 +135,8 @@ resource "aws_iam_role_policy" "service_messaging" {
         Effect   = "Allow"
         Action   = ["sqs:SendMessage", "sqs:GetQueueUrl"]
         Resource = [for name in each.value.publish : local.messaging.queue_arns[name]]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = local.messaging.sqs_kms_key_arn
-        Condition = {
-          StringEquals = {
-            "kms:ViaService"                         = local.sqs_kms_via_service
-            "kms:EncryptionContext:aws:sqs:queuearn" = local.messaging.queue_arns[each.value.consume]
-          }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
-        Resource = local.messaging.sqs_kms_key_arn
-        Condition = {
-          StringEquals = {
-            "kms:ViaService"                         = local.sqs_kms_via_service
-            "kms:EncryptionContext:aws:sqs:queuearn" = [for name in each.value.publish : local.messaging.queue_arns[name]]
-          }
-        }
       }
-    ]
+    ], local.sqs_kms_statements)
   })
 }
 
