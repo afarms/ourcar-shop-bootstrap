@@ -30,6 +30,9 @@ kind: Deployment
 metadata:
   name: ourcar-shop-payment-service
   namespace: ourcar-shop
+  labels:
+    tags.datadoghq.com/env: "prod"
+    tags.datadoghq.com/service: "ourcar-shop-payment-service"
 spec:
   selector:
     matchLabels:
@@ -38,6 +41,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: ourcar-shop-payment-service
+        tags.datadoghq.com/env: "prod"
+        tags.datadoghq.com/service: "ourcar-shop-payment-service"
     spec:
       serviceAccountName: payment-service
       securityContext:

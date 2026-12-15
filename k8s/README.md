@@ -180,6 +180,38 @@ Use o ARN do **listener** em `EKS_INGRESS_LISTENER_ARN` nas Variables do GitHub 
 
 - A stack 04 inclui `POST /api/v1/auth/login` e as rotas públicas de recuperação de senha e `GET /api/v1/buyers/{id}`, `PUT /api/v1/buyers/{id}` e `GET /api/v1/orders/{id}` com JWT do Register. O CORS inclui `PUT` quando há origens configuradas. Aplique 04 com o listener configurado para publicar as rotas.
 
+### Datadog Operator e Agent
+
+O cluster `ourcar-shop-prod`, em `us-east-1`, usa o Datadog Operator instalado via Helm e o recurso `DatadogAgent/datadog` no namespace `datadog`. Para reproduzir a instalação, confirme o contexto com `kubectl config current-context` e execute os comandos a seguir a partir da raiz do Bootstrap.
+
+```bash
+helm repo add datadog https://helm.datadoghq.com
+helm repo update
+helm upgrade --install datadog-operator datadog/datadog-operator \
+  --namespace datadog --create-namespace
+```
+
+Antes de aplicar o Agent, disponibilize o Secret `datadog-secret` com a chave `api-key` no namespace `datadog`. Em uma instalação nova, use um terminal privado no Bash:
+
+```bash
+read -rs -p 'Datadog API key: ' DD_API_KEY
+printf '\n'
+kubectl -n datadog create secret generic datadog-secret \
+  --from-literal="api-key=${DD_API_KEY:?Informe a API key}"
+unset DD_API_KEY
+```
+
+Após a instalação do Operator e do CRD, aplique e confira o recurso:
+
+```bash
+kubectl wait --for=condition=Established crd/datadogagents.datadoghq.com --timeout=120s
+kubectl apply -f k8s/monitoring/datadog-agent.yaml
+kubectl -n datadog get datadogagent datadog
+kubectl -n datadog get deployments,daemonsets,pods
+```
+
+O manifesto [datadog-agent.yaml](monitoring/datadog-agent.yaml) referencia o Secret, configura o site US1 (`datadoghq.com`) e habilita Cluster Checks e Kubernetes Explorer. Ele é aplicado separadamente de `k8s/base`, que continua validada com kubeconform estrito. Os cinco Deployments e seus templates de Pod têm Unified Service Tagging com `env:prod` e o nome de cada serviço em `service`. Os labels entram no cluster pelo CD de manifests. [Instalação do Datadog Operator](https://docs.datadoghq.com/containers/kubernetes/installation/?tab=datadogoperator)
+
 ### Publicar o cadastro sem confirmação de e-mail
 
 1. Publique o Sales primeiro. A criação de pedidos passa a aceitar o JWT de comprador com o e-mail cadastrado, inclusive tokens emitidos pela versão anterior do Register.

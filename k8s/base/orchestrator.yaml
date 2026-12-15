@@ -31,6 +31,9 @@ kind: Deployment
 metadata:
   name: ourcar-shop-orchestrator
   namespace: ourcar-shop
+  labels:
+    tags.datadoghq.com/env: "prod"
+    tags.datadoghq.com/service: "ourcar-shop-orchestrator"
 spec:
   selector:
     matchLabels:
@@ -39,6 +42,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: ourcar-shop-orchestrator
+        tags.datadoghq.com/env: "prod"
+        tags.datadoghq.com/service: "ourcar-shop-orchestrator"
     spec:
       serviceAccountName: orchestrator
       securityContext:
