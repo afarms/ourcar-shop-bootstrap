@@ -20,7 +20,7 @@ data:
   DB_USERNAME: register_user
   DB_SSL_ROOT_CERT: /etc/ourcar/rds/global-bundle.pem
   AUTH_ISSUER: REPLACE_AUTH_ISSUER
-  AUTH_SES_SENDER_EMAIL: REPLACE_AUTH_SES_SENDER_EMAIL
+  SMTP_SECRET_ID: REPLACE_SMTP_SECRET_ID
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -1,10 +1,10 @@
 # 05-compute-eks
 
-A stack cria cinco repositórios ECR, o EKS `ourcar-shop-prod` com nodes privados, Metrics Server, AWS Load Balancer Controller, IRSA e a Notification Lambda fora da VPC. Ela lê os quatro states anteriores no bucket definido em `environments/state.tfvars.json`.
+A stack cria cinco repositórios ECR, o EKS `ourcar-shop-prod` com nodes privados, Metrics Server, AWS Load Balancer Controller, IRSA e a Notification Lambda fora da VPC. Ela lê os states 01, 02 e 03 no bucket definido em `environments/state.tfvars.json`.
 
 ## Implantação
 
-Use AWS CLI no mesmo perfil usado pelo Terraform. A identidade que cria o cluster recebe acesso administrativo inicial e o Helm usa `aws eks get-token`. Execute o Terraform de uma rede que alcance o endpoint privado ou configure `eks_public_access_cidrs` com o IPv4 público do operador em `/32`. Com a lista vazia, a API do Kubernetes fica privada. Preencha também `ses_sender_email` em `terraform.tfvars`.
+Use AWS CLI no mesmo perfil usado pelo Terraform. A identidade que cria o cluster recebe acesso administrativo inicial e o Helm usa `aws eks get-token`. Execute o Terraform de uma rede que alcance o endpoint privado ou configure `eks_public_access_cidrs` com o IPv4 público do operador em `/32`. Com a lista vazia e `endpoint_public_access = true`, o endpoint público aceita qualquer IPv4. Restrinja a lista aos CIDRs necessários.
 
 A partir de `infra/05-compute-eks`:
 
@@ -21,26 +21,18 @@ Use a região real do bucket. O script configura a chave `05-compute-eks/terrafo
 
 Os nomes das ServiceAccounts no namespace `ourcar-shop` correspondem às chaves de `irsa_role_arns`, com uma exceção. O Inventory usa a chave `inventory-service` e a ServiceAccount `ourcar-shop-inventory-service`. O ECR do Inventory usa a mesma chave de output e conserva o nome `ourcar-shop-inventory-service`. Os blocos `moved` preservam o ECR e a role IRSA ao mudar seus endereços no state. [Migração do Inventory](../../k8s/README.md#atualizar-a-chave-do-inventory)
 
-Anote cada ServiceAccount com `eks.amazonaws.com/role-arn` e associe-a ao respectivo Deployment. A role IRSA do Register permite `ses:SendEmail` com a identidade configurada na stack. O Register usa o SES para recuperação de senha de compradores.
+Anote cada ServiceAccount com `eks.amazonaws.com/role-arn` e associe-a ao respectivo Deployment. A IRSA do Register permite ler o segredo SMTP para recuperação de senha.
 
 O AWS Load Balancer Controller usa IRSA separada e a policy oficial da versão v2.14.1. O Metrics Server usa o chart oficial para publicar as métricas consumidas pelo HPA. [Instalação do controller](https://docs.aws.amazon.com/eks/latest/userguide/lbc-helm.html)
 
-Na fase 4, o Service do ingress HTTP deverá usar `loadBalancerClass: service.k8s.aws/nlb` e um NLB interno na porta 80. O NLB encaminha TCP ao componente que roteia os paths HTTP. Configure as anotações `service.beta.kubernetes.io/aws-load-balancer-scheme: internal`, `service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip`, `service.beta.kubernetes.io/aws-load-balancer-security-groups` com o output `ingress_frontend_security_group_id` e `service.beta.kubernetes.io/aws-load-balancer-manage-backend-security-group-rules: "true"`. O SG frontal aceita tráfego somente do SG do VPC Link em TCP 80. O controller gerencia as regras necessárias para alcançar os targets.
+O Ingress `ourcar-shop-internal` usa ALB interno com alvos IP. O listener HTTP na porta 80 recebe tráfego do VPC Link. O CD Kubernetes informa o ARN do listener após o deploy.
 
-Após publicar o Service, use o DNS reportado por ele para obter o listener:
+Configure o ARN retornado em `eks_ingress_listener_arn` na stack `04-security-edge` e aplique essa stack. Antes do destroy do compute, redefina o valor para `null` e aplique a borda. Depois, remova o Service/Ingress enquanto o controller ainda está ativo e aguarde a remoção do load balancer. Esvazie os repositórios ECR se for destruir toda a stack. A função faz parte da stack. O segredo SMTP existente é externo ao ciclo de vida do Terraform.
 
-```powershell
-$dns = kubectl -n ourcar-shop get service "nome-do-service-do-ingress" -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
-$lbArn = aws elbv2 describe-load-balancers --region us-east-1 --query "LoadBalancers[?DNSName=='$dns'].LoadBalancerArn | [0]" --output text
-aws elbv2 describe-listeners --region us-east-1 --load-balancer-arn $lbArn --query 'Listeners[?Port==`80`].ListenerArn | [0]' --output text
-```
+## Lambda e envio SMTP
 
-Configure o ARN retornado em `eks_ingress_listener_arn` na stack `04-security-edge` e aplique essa stack. Antes do destroy do compute, redefina o valor para `null` e aplique a borda. Depois, remova o Service/Ingress enquanto o controller ainda está ativo e aguarde a remoção do load balancer. Esvazie os repositórios ECR se for destruir toda a stack. A função e a identidade SES também fazem parte deste destroy.
+Aplique a stack 03 antes da 05. A fila de notificações usa visibilidade padrão de 270 s. A Lambda executa fora da VPC, com timeout de 45 s, lote unitário, falha parcial e logs por sete dias.
 
-## Lambda e SES
+Register e Lambda usam Gmail SMTP com STARTTLS obrigatório em `smtp.gmail.com:587`, com credenciais do AWS Secrets Manager em `ourcar-shop/prod/notification-smtp`. A stack lê apenas os metadados do segredo existente. A role da Lambda e a IRSA do Register permitem `secretsmanager:GetSecretValue` somente no ARN desse segredo. Se houver chave KMS própria, `kms:Decrypt` fica limitado à chave, ao serviço regional e ao contexto do segredo. A identidade que executa o Terraform precisa de `secretsmanager:DescribeSecret`. Permita saída TCP 587 dos pods para o Gmail.
 
-A função é criada com timeout de 10 segundos, sem VPC e com logs de sete dias. O ZIP de bootstrap é gerado por `archive_file`. O placeholder devolve todos os itens como falhas, e o event source mapping começa desativado para preservar as mensagens.
-
-Confirme a identidade pelo link recebido no e-mail do remetente. No sandbox, use também destinatários verificados ou o simulador do SES. A confirmação depende do titular da caixa postal. [Identidades e sandbox do SES](https://docs.aws.amazon.com/ses/latest/dg/verify-addresses-and-domains.html)
-
-Na fase 3.4, o CD publica o ZIP funcional, mantendo o ponto de entrada `handler.handler`. O Terraform ignora mudanças no ZIP e no hash para preservar o código publicado pelo CD. Após essa publicação e a validação do SES, defina `notification_consumer_enabled = true` e reaplique. Mantenha a política de falha parcial de lote e a visibilidade de pelo menos 60 segundos na fila.
+O Terraform cria o ZIP inicial e preserva o código publicado pelo CD. Publique o handler, valide o envio e reaplique com `notification_consumer_enabled = true`.

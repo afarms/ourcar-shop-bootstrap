@@ -28,9 +28,9 @@ variable "visibility_timeout_seconds" {
 }
 
 variable "notification_lambda_timeout_seconds" {
-  description = "Timeout planejado da Notification Lambda. A fila exige pelo menos seis vezes esse valor, considerando janela de lote zero."
+  description = "Timeout configurado da Notification Lambda. A fila exige pelo menos seis vezes esse valor, considerando janela de lote zero."
   type        = number
-  default     = 10
+  default     = 45
   nullable    = false
 
   validation {

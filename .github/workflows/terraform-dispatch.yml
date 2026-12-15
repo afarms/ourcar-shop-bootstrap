@@ -88,7 +88,6 @@ jobs:
         env:
           DB_ADMIN_ALLOWED_CIDRS: ${{ secrets.DB_ADMIN_ALLOWED_CIDRS }}
           EKS_INGRESS_LISTENER_ARN: ${{ vars.EKS_INGRESS_LISTENER_ARN }}
-          SES_SENDER_EMAIL: ${{ vars.SES_SENDER_EMAIL || secrets.SES_SENDER_EMAIL }}
           NOTIFICATION_CONSUMER_ENABLED: ${{ vars.NOTIFICATION_CONSUMER_ENABLED }}
         run: |
           case "$STACK" in
@@ -104,11 +103,6 @@ jobs:
               fi
               ;;
             05-compute-eks)
-              if [[ -z "$SES_SENDER_EMAIL" ]]; then
-                echo "::error::Set SES_SENDER_EMAIL as a repository variable or secret for 05-compute-eks."
-                exit 1
-              fi
-              export TF_VAR_ses_sender_email="$SES_SENDER_EMAIL"
               if [[ -n "$NOTIFICATION_CONSUMER_ENABLED" ]]; then
                 export TF_VAR_notification_consumer_enabled="$NOTIFICATION_CONSUMER_ENABLED"
               fi

@@ -3,8 +3,27 @@ locals {
   notification_queue_arn   = local.messaging.queue_arns["notification-command-queue"]
 }
 
-resource "aws_ses_email_identity" "sender" {
-  email = var.ses_sender_email
+data "aws_secretsmanager_secret" "smtp" {
+  name = "ourcar-shop/prod/notification-smtp"
+}
+
+# Read metadata only. The applications fetch the current value at runtime.
+locals {
+  smtp_access = concat([{
+    Effect   = "Allow"
+    Action   = ["secretsmanager:GetSecretValue"]
+    Resource = data.aws_secretsmanager_secret.smtp.arn
+    }], data.aws_secretsmanager_secret.smtp.kms_key_id == null || data.aws_secretsmanager_secret.smtp.kms_key_id == "" ? [] : [{
+    Effect   = "Allow"
+    Action   = ["kms:Decrypt"]
+    Resource = data.aws_secretsmanager_secret.smtp.kms_key_id
+    Condition = {
+      StringEquals = {
+        "kms:ViaService"                  = "secretsmanager.${var.aws_region}.${data.aws_partition.current.dns_suffix}"
+        "kms:EncryptionContext:SecretARN" = data.aws_secretsmanager_secret.smtp.arn
+      }
+    }
+  }])
 }
 
 resource "aws_cloudwatch_log_group" "notification" {
@@ -54,18 +73,10 @@ resource "aws_iam_role_policy" "notification" {
       },
       {
         Effect   = "Allow"
-        Action   = ["ses:SendEmail", "ses:SendRawEmail"]
-        Resource = "*"
-        Condition = {
-          StringEquals = { "ses:FromAddress" = var.ses_sender_email }
-        }
-      },
-      {
-        Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.notification.arn}:log-stream:*"
       }
-    ], local.sqs_kms_statements)
+    ], local.sqs_kms_statements, local.smtp_access)
   })
 }
 
@@ -80,14 +91,14 @@ resource "aws_lambda_function" "notification" {
   role             = aws_iam_role.notification.arn
   runtime          = "python3.13"
   handler          = "handler.handler"
-  timeout          = 10
+  timeout          = 45
   filename         = data.archive_file.notification.output_path
   source_code_hash = data.archive_file.notification.output_base64sha256
 
   environment {
     variables = {
       NOTIFICATION_TABLE_NAME = local.databases.dynamodb_notification_table_name
-      SES_SENDER_EMAIL        = aws_ses_email_identity.sender.email
+      SMTP_SECRET_ID          = data.aws_secretsmanager_secret.smtp.name
       AWS_REGION_NAME         = var.aws_region
     }
   }
@@ -102,6 +113,7 @@ resource "aws_lambda_function" "notification" {
 resource "aws_lambda_event_source_mapping" "notification" {
   event_source_arn        = local.notification_queue_arn
   function_name           = aws_lambda_function.notification.arn
+  batch_size              = 1
   enabled                 = var.notification_consumer_enabled
   function_response_types = ["ReportBatchItemFailures"]
 

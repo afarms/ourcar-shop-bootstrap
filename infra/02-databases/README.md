@@ -39,3 +39,5 @@ Cada usuário tem `CONNECT` apenas no próprio banco de aplicação e `USAGE, CR
 
 - Em ambas as tabelas, grave `expiresAt` como `Number` em segundos Unix. O TTL elimina registros de forma assíncrona. Esse atributo fica nos itens e não faz parte das chaves ou índices.
 - O índice `status-paymentDeadline-index` consulta itens ativos, por exemplo `status = WAITING_PAYMENT` e `paymentDeadline <= agora`. Grave `paymentDeadline` como RFC 3339 em UTC com a mesma precisão em todos os itens e nas consultas para preservar a ordenação. A projeção é `KEYS_ONLY`. O agendador consulta o item base e verifica o estado e a versão antes de avançar a decisão. O TTL dos temporizadores `EXPIRY#<sagaId>` serve à limpeza, enquanto os itens ativos mantêm o prazo consultável. [TTL no DynamoDB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/time-to-live-ttl-before-you-start.html)
+
+O segredo SMTP de Register e Lambda fica separado das credenciais de banco. A [stack 05](../05-compute-eks/README.md#lambda-e-envio-smtp) configura o acesso das duas roles.

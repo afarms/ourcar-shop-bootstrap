@@ -22,7 +22,7 @@ Crie o environment `prod` nos sete repositórios e restrinja os deploys à branc
 | `ourcar-shop-notification-lambda` | `AWS_REGION`, `AWS_ROLE_ARN` | Nenhum |
 | `ourcar-shop-bootstrap` | `AWS_REGION`, `AWS_ROLE_ARN`, `TF_STATE_BUCKET` | Nenhum |
 
-`AWS_REGION` é a região das stacks. `AWS_ROLE_ARN` identifica a role assumida pelo repositório via OIDC. Os ARNs podem variar por repositório. No Bootstrap, mantenha as três Variables no escopo do repositório para que os workflows Terraform também possam acessá-las. As entradas exclusivas do Terraform, como `SES_SENDER_EMAIL`, `EKS_INGRESS_LISTENER_ARN` e `NOTIFICATION_CONSUMER_ENABLED`, estão no [guia de infraestrutura](../infra/README.md#ordem-de-implantação-e-desmontagem).
+`AWS_REGION` é a região das stacks. `AWS_ROLE_ARN` identifica a role assumida pelo repositório via OIDC. Os ARNs podem variar por repositório. No Bootstrap, mantenha as três Variables no escopo do repositório para que os workflows Terraform também possam acessá-las. As entradas exclusivas do Terraform, como `EKS_INGRESS_LISTENER_ARN` e `NOTIFICATION_CONSUMER_ENABLED`, estão no [guia de infraestrutura](../infra/README.md#ordem-de-implantação-e-desmontagem).
 
 O `k8s-cd.yml` lê `<stack>/terraform.tfstate` para as cinco stacks de 01 a 05 no bucket `TF_STATE_BUCKET`. O estado é processado em memória. Os outputs preenchem a base em uma pasta temporária e as tags das imagens são resolvidas para digests no ECR. Remova as Variables manuais de infraestrutura e `K8S_SECRETS_ARN` após publicar o workflow atualizado.
 
@@ -99,8 +99,8 @@ Essa configuração operacional ficará como drift até ser declarada na stack 0
 
 ### Primeiro deploy com autenticação do Register
 
-1. Faça o apply da stack 04 para criar a HTTP API e da stack 05 para criar o EKS e as permissões do SES. Em instalação nova, deixe `EKS_INGRESS_LISTENER_ARN` vazio na primeira execução. A remoção do Cognito em um state antigo aparecerá como exclusão no plan. Confira a conta e o state antes de aplicar.
-2. Prepare a chave RSA pelo `make jwt-key` do Register e grave o valor no campo `AUTH_JWT_PRIVATE_KEY` do segredo `ourcar-shop/prod/register-db`. Preserve a chave `password` do RDS. Confirme a identidade remetente no SES. No sandbox, os destinatários do teste também precisam estar verificados.
+1. Faça o apply da stack 04 para criar a HTTP API e da stack 05 para criar o EKS e as permissões de leitura do segredo SMTP. Em instalação nova, deixe `EKS_INGRESS_LISTENER_ARN` vazio na primeira execução. A remoção do Cognito em um state antigo aparecerá como exclusão no plan. Confira a conta e o state antes de aplicar.
+2. Prepare a chave RSA pelo `make jwt-key` do Register e grave o valor no campo `AUTH_JWT_PRIVATE_KEY` do segredo `ourcar-shop/prod/register-db`. Preserve a chave `password` do RDS. O Register e a Lambda usam Gmail SMTP com STARTTLS obrigatório em `smtp.gmail.com:587`, com credenciais do AWS Secrets Manager em `ourcar-shop/prod/notification-smtp`. O ConfigMap contém apenas o identificador. Permita saída TCP 587 dos pods.
 3. Publique as imagens do Register, Inventory e Sales e execute o CD do Bootstrap. O CD monta a chave privada somente no Register e os outros serviços consultam sua chave pública pelo Service interno.
 4. Após criar o Ingress, associe seu listener à stack 04 e reaplique. Teste o JWKS público em `/api/v1/auth/.well-known/jwks.json` antes de testar as rotas protegidas. Crie o primeiro admin conforme o [README do Register](../../ourcar-shop-register-service/README.md#primeiro-administrador-em-um-banco-novo).
 
@@ -110,7 +110,7 @@ Essa configuração operacional ficará como drift até ser declarada na stack 0
 2. Publique as imagens dos cinco serviços Java pelo CD. Para executar manualmente só build/push, selecione `deploy_to_eks=false`. Em ambiente com a identidade legada de Inventory, faça o rollout do Orchestrator compatível com as duas origens antes de atualizar o Inventory para `ourcar-shop-inventory-service`. Rode também o CD da Notification Lambda para publicar o ZIP sobre o stub.
 3. No Bootstrap, rode `k8s-cd.yml` na `main`. Os cinco inputs `*_image_tag` aceitam `latest` ou uma tag de commit. Use `dry_run=true` para consultar o S3 e ECR, validar com kubeconform e executar `kubectl apply --dry-run=server`. Se o namespace ainda não existir, o job usa `--dry-run=client`. O dry run dispensa a leitura dos cinco segredos. Rode com `dry_run=false` (padrão) para aplicar o bundle CA, os Secrets e a base e aguardar os rollouts. Execute em uma janela sem rollouts Java simultâneos.
 4. Copie o ARN informado pelo job para a Variable `EKS_INGRESS_LISTENER_ARN` do Bootstrap e reaplique a stack 04. Se o listener estiver sendo provisionado, use os comandos de consulta abaixo.
-5. Confirme a identidade de remetente no SES e a capacidade de enviar aos destinatários previstos. Configure `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05 para ativar o mapeamento SQS. Revise a política de tags ECR após esse apply.
+5. Valide a recuperação de senha e o envio da Lambda com um destinatário de teste. Configure `NOTIFICATION_CONSUMER_ENABLED=true` e reaplique 05 para ativar o mapeamento SQS. Revise a política de tags ECR após esse apply.
 
 ## Conexões PostgreSQL por pod
 
@@ -159,7 +159,7 @@ Para publicar esses caminhos, publique as novas imagens dos quatro serviços, re
 | `REPLACE_SAGA_STATE_TABLE_NAME` | `02-databases.dynamodb_saga_table_name` |
 | `REPLACE_*_COMMAND_QUEUE_URL` | `03-messaging.queue_urls` pelas chaves `orchestrator-command-queue`, `vehicle-inventory-command-queue`, `sales-command-queue`, `payment-command-queue` e `notification-command-queue` |
 | `REPLACE_AUTH_ISSUER` | `04-security-edge.http_api_endpoint` seguido de `/api/v1/auth` |
-| `REPLACE_AUTH_SES_SENDER_EMAIL` | `05-compute-eks.ses_sender_email` |
+| `REPLACE_SMTP_SECRET_ID` | `05-compute-eks.smtp_secret_id` |
 | `REPLACE_PRIVATE_SUBNET_IDS` | `01-network.private_subnet_ids`, com IDs separados por vírgula |
 | `REPLACE_INGRESS_FRONTEND_SECURITY_GROUP_ID` | `05-compute-eks.ingress_frontend_security_group_id` |
 
@@ -218,7 +218,6 @@ O manifesto [datadog-agent.yaml](monitoring/datadog-agent.yaml) referencia o Sec
 2. Publique o Register em uma janela de manutenção. A migração Liquibase `000004` remove a coluna consultada pela versão anterior durante o login. Evite encaminhar tráfego às réplicas antigas durante essa migração. Contas, credenciais e códigos de recuperação existentes são preservados.
 3. Aplique a stack `04-security-edge` e publique o ingress pelo CD do Bootstrap para remover as duas rotas de confirmação do cadastro.
 - Em 02, confirme o bootstrap dos quatro bancos e usuários dedicados. A stack já define o GSI `status-paymentDeadline-index` com projeção `KEYS_ONLY` e TTL em `expiresAt`, usados pelo Orchestrator.
-- A documentação anterior de 05 descreve um NLB. Esta fase usa ALB interno com alvos IP, conforme os manifests. O Terraform existente fornece o controller e o SG de entrada.
 
 ## Validação local
 
