@@ -152,7 +152,7 @@ jobs:
               "REPLACE_AWS_REGION": region,
               "REPLACE_RDS_ADDRESS": output(databases, "rds_address", str),
               "REPLACE_AUTH_ISSUER": output(edge, "http_api_endpoint", str).rstrip("/") + "/api/v1/auth",
-              "REPLACE_AUTH_SES_SENDER_EMAIL": output(compute, "ses_sender_email", str),
+              "REPLACE_SMTP_SECRET_ID": output(compute, "smtp_secret_id", str),
               "REPLACE_SAGA_STATE_TABLE_NAME": output(databases, "dynamodb_saga_table_name", str),
               "REPLACE_PRIVATE_SUBNET_IDS": ",".join(subnets),
               "REPLACE_INGRESS_FRONTEND_SECURITY_GROUP_ID": output(compute, "ingress_frontend_security_group_id", str),

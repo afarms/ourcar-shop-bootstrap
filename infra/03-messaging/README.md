@@ -18,9 +18,9 @@ terraform apply messaging.tfplan
 
 Os outputs `queue_urls`, `queue_arns`, `dlq_urls` e `dlq_arns` usam o nome da fila principal como chave, inclusive nos mapas das DLQs. Por exemplo, `dlq_arns["notification-command-queue"]` identifica a DLQ de notificação.
 
-Cada fila principal só redireciona para a DLQ do próprio par. A configuração inicial usa três recebimentos, quatro dias de retenção nas filas principais, 14 dias nas DLQs e long polling de 20 segundos nas filas principais. Todas as filas exigem HTTPS. Preserve o envelope original ao fazer redrive, pois os serviços usam seu identificador para deduplicação.
+Cada fila principal só redireciona para a DLQ do próprio par. A configuração inicial usa cinco recebimentos, quatro dias de retenção nas filas principais, 14 dias nas DLQs e long polling de 20 segundos nas filas principais. Todas as filas exigem HTTPS. Preserve o envelope original ao fazer redrive, pois os serviços usam seu identificador para deduplicação.
 
-O timeout planejado da Notification Lambda é de 10 segundos, com janela de lote zero. A visibilidade padrão da fila é de 60 segundos e o Terraform valida a relação mínima de seis vezes o timeout planejado. Ao configurar o event source mapping, mantenha a função compatível com o valor desta stack. Caso habilite janela de lote, some a duração da janela à visibilidade necessária. A AWS recomenda pelo menos cinco recebimentos para filas usadas pela Lambda. O padrão deste projeto é três e pode ser ajustado em `max_receive_count`. [Configuração de SQS para Lambda](https://docs.aws.amazon.com/lambda/latest/dg/services-sqs-configure.html)
+O mapeamento da Notification Lambda usa um item por invocação e janela zero. A visibilidade da fila de notificações é o maior valor entre `visibility_timeout_seconds` e seis vezes o timeout da função (45 s). O padrão é 270 s nessa fila e 60 s nas demais. O redrive usa `max_receive_count`, com padrão 5.
 
 ## KMS e IAM
 

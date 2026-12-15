@@ -33,9 +33,9 @@ output "notification_lambda_arn" {
   value       = aws_lambda_function.notification.arn
 }
 
-output "ses_sender_email" {
-  description = "E-mail de envio associado à identidade SES."
-  value       = aws_ses_email_identity.sender.email
+output "smtp_secret_id" {
+  description = "Nome do segredo SMTP compartilhado pelo Register e pela Lambda."
+  value       = data.aws_secretsmanager_secret.smtp.name
 }
 
 output "ingress_frontend_security_group_id" {

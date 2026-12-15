@@ -6,15 +6,8 @@ resource "aws_sqs_queue" "main" {
   kms_master_key_id                 = aws_kms_key.messaging.arn
   kms_data_key_reuse_period_seconds = 300
   receive_wait_time_seconds         = 20
-  visibility_timeout_seconds        = var.visibility_timeout_seconds
+  visibility_timeout_seconds        = each.key == local.notification_queue_name ? max(var.visibility_timeout_seconds, 6 * var.notification_lambda_timeout_seconds) : var.visibility_timeout_seconds
   message_retention_seconds         = var.queue_retention_seconds
-
-  lifecycle {
-    precondition {
-      condition     = each.key != local.notification_queue_name || var.visibility_timeout_seconds >= 6 * var.notification_lambda_timeout_seconds
-      error_message = "O timeout de visibilidade da fila de notificação deve ser pelo menos seis vezes o timeout da Lambda."
-    }
-  }
 }
 
 resource "aws_sqs_queue" "dlq" {

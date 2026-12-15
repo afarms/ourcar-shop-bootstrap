@@ -1,5 +1,3 @@
-ses_sender_email = "remetente@example.com"
-
 # Endpoint público do EKS apenas para o IPv4 do operador em /32.
 # Sem esta variável, execute Terraform a partir de uma rede com acesso à VPC.
 # eks_public_access_cidrs = ["203.0.113.10/32"]

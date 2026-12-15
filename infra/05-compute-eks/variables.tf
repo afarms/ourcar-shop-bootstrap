@@ -74,19 +74,8 @@ variable "node_capacity_type" {
   }
 }
 
-variable "ses_sender_email" {
-  description = "E-mail real do remetente, a verificar pelo link enviado pelo SES."
-  type        = string
-  nullable    = false
-
-  validation {
-    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.ses_sender_email))
-    error_message = "Informe um endereço de e-mail válido."
-  }
-}
-
 variable "notification_consumer_enabled" {
-  description = "Ativa o gatilho após publicar o código funcional da Lambda e validar o SES."
+  description = "Ativa o gatilho após publicar o código funcional da Lambda e validar o SMTP."
   type        = bool
   default     = false
   nullable    = false
