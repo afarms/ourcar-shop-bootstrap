@@ -1,38 +1,34 @@
 # 05-compute-eks
 
-A stack cria cinco repositórios ECR, o EKS `ourcar-shop-prod` com nodes privados, Metrics Server, AWS Load Balancer Controller, IRSA e a Notification Lambda fora da VPC. Ela lê os states 01, 02 e 03 no bucket definido em `environments/state.tfvars.json`.
+A stack provisiona o cluster `ourcar-shop-prod`, cinco repositórios ECR e a Lambda de notificações. Para provisionar o ambiente, siga o [guia de infraestrutura](../README.md#preparação-do-ambiente).
 
-## Implantação
+## Acesso e capacidade do EKS
 
-Use AWS CLI no mesmo perfil usado pelo Terraform. A identidade que cria o cluster recebe acesso administrativo inicial e o Helm usa `aws eks get-token`. Execute o Terraform de uma rede que alcance o endpoint privado ou configure `eks_public_access_cidrs` com o IPv4 público do operador em `/32`. Com a lista vazia e `endpoint_public_access = true`, o endpoint público aceita qualquer IPv4. Restrinja a lista aos CIDRs necessários.
+O [cluster](eks.tf) mantém o endpoint privado ativo. O [perfil de produção](prod.tfvars) também habilita o endpoint público para os runners do GitHub. Com `eks_public_access_cidrs` vazio, qualquer IPv4 pode alcançar esse endpoint. Restrinja os CIDRs quando as origens forem conhecidas e preserve o acesso dos runners.
 
-A partir de `infra/05-compute-eks`:
+O Helm usa `aws eks get-token`. Se a role do workflow não criou o cluster, verifique a EKS Access Entry e as permissões antes de atualizar os componentes.
 
-```powershell
-Copy-Item terraform.tfvars.example terraform.tfvars
-..\Initialize-Backend.ps1 -Stack 05-compute-eks -Region us-east-1
-terraform plan "-var-file=../../environments/prod.tfvars" "-var-file=prod.tfvars" "-var-file=../../environments/state.tfvars.json" -out=compute.tfplan
-terraform apply compute.tfplan
-```
+| Componente | Configuração |
+| --- | --- |
+| Nós privados | Amazon Linux 2023 x86_64, dois nós `t3.medium` por padrão e limites de um a três |
+| Metrics Server | Fornece as métricas usadas pelo HPA |
+| AWS Load Balancer Controller | Usa IRSA própria e cria o ALB interno a partir do Ingress `ourcar-shop-internal` |
+| [ECR](ecr.tf) | Mantém as cinco imagens mais recentes por repositório. Para reimplantar um commit, confirme que a imagem ainda existe. |
 
-Use a região real do bucket. O script configura a chave `05-compute-eks/terraform.tfstate`. O node group usa AL2023 x86_64, dois nodes `t3.medium` on-demand por padrão e limites de um a três nodes. Use tipos x86_64 compatíveis ao ajustar a lista. Os nodes usam o SG primário do cluster e o SG da rede autorizado a acessar o PostgreSQL. O ECR mantém as cinco imagens mais recentes por repositório. Publique tags únicas, como o SHA do commit.
+## Identidade dos pods
 
-## Service accounts e ingress
-
-Os nomes das ServiceAccounts no namespace `ourcar-shop` correspondem às chaves de `irsa_role_arns`, com uma exceção. O Inventory usa a chave `inventory-service` e a ServiceAccount `ourcar-shop-inventory-service`. O ECR do Inventory usa a mesma chave de output e conserva o nome `ourcar-shop-inventory-service`. Os blocos `moved` preservam o ECR e a role IRSA ao mudar seus endereços no state. [Migração do Inventory](../../k8s/README.md#atualizar-a-chave-do-inventory)
-
-Anote cada ServiceAccount com `eks.amazonaws.com/role-arn` e associe-a ao respectivo Deployment. A IRSA do Register permite ler o segredo SMTP para recuperação de senha.
-
-O AWS Load Balancer Controller usa IRSA separada e a policy oficial da versão v2.14.1. O Metrics Server usa o chart oficial para publicar as métricas consumidas pelo HPA. [Instalação do controller](https://docs.aws.amazon.com/eks/latest/userguide/lbc-helm.html)
-
-O Ingress `ourcar-shop-internal` usa ALB interno com alvos IP. O listener HTTP na porta 80 recebe tráfego do VPC Link. O CD Kubernetes informa o ARN do listener após o deploy.
-
-Configure o ARN retornado em `eks_ingress_listener_arn` na stack `04-security-edge` e aplique essa stack. Antes do destroy do compute, redefina o valor para `null` e aplique a borda. Depois, remova o Service/Ingress enquanto o controller ainda está ativo e aguarde a remoção do load balancer. Esvazie os repositórios ECR se for destruir toda a stack. A função faz parte da stack. O segredo SMTP existente é externo ao ciclo de vida do Terraform.
+O [CD Kubernetes](../../k8s/README.md#publicar-pelo-github-actions) usa os outputs `irsa_role_arns` e `ecr_repository_urls` para preencher os manifestos. No Inventory, a chave dos dois mapas é `inventory-service`, enquanto a ServiceAccount e o repositório ECR se chamam `ourcar-shop-inventory-service`.
 
 ## Lambda e envio SMTP
 
-Aplique a stack 03 antes da 05. A fila de notificações usa visibilidade padrão de 270 s. A Lambda executa fora da VPC, com timeout de 45 s, lote unitário, falha parcial e logs por sete dias.
+O [Terraform](lambda_notification.tf) cria o ZIP inicial e preserva o código publicado pelo CD. A Lambda roda fora da VPC, processa uma mensagem por invocação e informa falhas por item ao SQS. O timeout é de 45 segundos e a retenção dos logs é de sete dias.
 
-Register e Lambda usam Gmail SMTP com STARTTLS obrigatório em `smtp.gmail.com:587`, com credenciais do AWS Secrets Manager em `ourcar-shop/prod/notification-smtp`. A stack lê apenas os metadados do segredo existente. A role da Lambda e a IRSA do Register permitem `secretsmanager:GetSecretValue` somente no ARN desse segredo. Se houver chave KMS própria, `kms:Decrypt` fica limitado à chave, ao serviço regional e ao contexto do segredo. A identidade que executa o Terraform precisa de `secretsmanager:DescribeSecret`. Permita saída TCP 587 dos pods para o Gmail.
+`oucar-shop-register-service` e `ourcar-shop-notification-lambda` leem o [segredo SMTP](../README.md#segredos-de-aplicação) com suas próprias roles. O Register precisa de saída TCP na porta 587 para o Gmail. Antes de ativar o consumidor, publique o código da função e valide o envio conforme a [ordem de implantação](../README.md#ordem-de-implantação-e-desmontagem).
 
-O Terraform cria o ZIP inicial e preserva o código publicado pelo CD. Publique o handler, valide o envio e reaplique com `notification_consumer_enabled = true`.
+## Antes de destruir a stack
+
+1. [Desconecte a borda](../README.md#ordem-de-implantação-e-desmontagem) antes de remover o Ingress.
+2. Remova o Ingress enquanto o controller estiver ativo e aguarde a exclusão do ALB.
+3. Preserve as imagens necessárias fora dos repositórios que serão destruídos e esvazie os cinco ECRs.
+
+A destruição da stack remove a Lambda e mantém o segredo SMTP, criado separadamente.

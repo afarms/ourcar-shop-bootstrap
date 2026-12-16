@@ -1,6 +1,8 @@
 # OurCar Shop
 
-API de revenda de veículos. Administradores gerenciam o catálogo e registram a retirada. Compradores cadastrados consultam o estoque, reservam uma unidade por meio do pedido e recebem o código de pagamento simulado por e-mail.
+API de revenda de veículos.<br>
+Administradores gerenciam o catálogo e registram a retirada. <br>
+Compradores cadastrados consultam o estoque, reservam uma unidade por meio do pedido e recebem o código de pagamento simulado por e-mail.
 
 | Repositório | Responsabilidade |
 | --- | --- |
@@ -8,11 +10,16 @@ API de revenda de veículos. Administradores gerenciam o catálogo e registram a
 | [Inventory](https://github.com/afarms/ourcar-shop-inventory-service) | Catálogo, disponibilidade, reserva, venda e liberação |
 | [Register](https://github.com/afarms/ourcar-shop-register-service) | Identidade, autenticação e dados cadastrais, de faturamento e retirada |
 | [Sales](https://github.com/afarms/ourcar-shop-sales-service) | Pedidos, autorização por proprietário, desistência e retirada |
-| [Orchestrator](https://github.com/afarms/ourcar-shop-orchestrator) | Estados, prazos e compensações da compra |
+| [Orchestrator](https://github.com/afarms/ourcar-shop-orchestrator) | Estados, prazos e compensações da compra (SAGA)|
 | [Payment](https://github.com/afarms/ourcar-shop-payment-service) | Cobrança, webhook e estorno simulados |
 | [Notification Lambda](https://github.com/afarms/ourcar-shop-notification-lambda) | E-mails de pagamento, retirada e cancelamento |
 
-O Inventory cadastra modelo por marca, modelo e ano e unidade por placa, cor e preço. A edição pode reatribuir o modelo da unidade disponível. As listas de disponíveis e vendidas ordenam do menor ao maior preço. O Register guarda CPF, nome, e-mail, telefone, endereço de faturamento e documento de retirada. O Payment emite o código mock com o valor da reserva, e o e-mail cadastrado recebe o código. Os dados de faturamento e retirada ficam no Register.
+* O Inventory cadastra modelo por marca, modelo e ano e unidade por placa, cor e preço. 
+* A edição pode reatribuir o modelo da unidade disponível. 
+* As listas de disponíveis e vendidas ordenam do menor ao maior preço. 
+* O Register guarda CPF, nome, e-mail, telefone, endereço de faturamento e documento de retirada. 
+* O Payment emite o código mock com o valor da reserva, e o e-mail cadastrado recebe o código. 
+* Os dados de faturamento e retirada ficam no Register.
 
 ## Arquitetura AWS
 
@@ -42,14 +49,14 @@ flowchart LR
 | Serviço | Motivo da escolha |
 | --- | --- |
 | HTTP API, VPC Link e ALB interno | Borda gerenciada com JWT e roteamento por path até os serviços privados. |
-| EKS e ECR | Executam os cinco serviços Java em contêineres, com HPA e imagens rastreáveis por commit. |
-| RDS PostgreSQL | Transações e locks para catálogo, contas, pedidos e cobrança. Uma instância com quatro bancos e usuários dedicados. |
+| EKS e ECR | Executam os cinco serviços Java em contêineres, com HPA e imagens rastreáveis por commit, fácil entendimento e o time já possui experiência com escala horizontal utilizando esses recursos.  |
+| RDS PostgreSQL | Transações e locks para catálogo, contas, pedidos e cobrança. Uma instância com quatro bancos e usuários dedicados, recursos poderosos de atomicidade e benefício do ACID. |
 | DynamoDB | Estado versionado da SAGA, operações condicionais, índice de prazos e deduplicação de notificações com TTL. |
 | SQS Standard e DLQs | Desacoplam etapas, absorvem reentregas e isolam mensagens que excedem as tentativas. |
-| AWS Lambda | Processa lotes sob demanda e informa ao SQS quais itens precisam de nova tentativa. |
+| AWS Lambda | Processa lotes sob demanda e informa ao SQS quais itens precisam de nova tentativa, implementação simples e escalável e fácil transformar em um micro serviço no futuro se necessário |
 | SMTP externo | Gmail SMTP com STARTTLS obrigatório em `smtp.gmail.com:587` para recuperação de senha e avisos de compra. A conta autenticada envia para o endereço cadastrado. |
 
-O Register e a Lambda leem `ourcar-shop/prod/notification-smtp` no Secrets Manager. A role da Lambda e a IRSA do Register permitem `secretsmanager:GetSecretValue` somente no ARN desse segredo. Se houver chave KMS própria, `kms:Decrypt` fica limitado à chave, ao serviço regional e ao contexto do segredo.
+O Register e a Lambda leem `ourcar-shop/prod/notification-smtp` no Secrets Manager. A role da Lambda e a IRSA do Register permitem `secretsmanager:GetSecretValue` somente no ARN desse segredo.
 
 ## Compra e SAGA orquestrada
 
@@ -112,6 +119,14 @@ A SAGA orquestrada concentra decisões e compensações no Orchestrator. Na core
 
 ## Observabilidade, qualidade e publicação
 
-- O Actuator fornece probes internas e o Metrics Server alimenta o HPA. Os Deployments têm tags Datadog. Aplique o [Datadog Agent](k8s/monitoring/datadog-agent.yaml) separadamente, com o Operator instalado.
-- GitHub Actions executa testes e valida manifestos. A execução do SonarQube Cloud depende de integração externa. Os workflows inspecionados não configuram o scanner.
-- Siga o [guia Terraform](infra/README.md). Crie o backend, aplique 01 e 02, inicialize bancos e segredos, aplique 03 a 05, publique imagens e ZIP e execute o CD Kubernetes. Reaplique 04 com o listener e habilite o consumidor na 05 após validar a entrega.
+- O Actuator fornece probes internas e o Metrics Server alimenta o HPA. Os Deployments têm tags Datadog. Para habilitar o Datadog, instale o Operator, disponibilize a chave `api-key` no Secret `datadog-secret` do namespace `datadog` e aplique o [Datadog Agent](k8s/monitoring/datadog-agent.yaml) separadamente do CD.
+- Nos cinco serviços Java, o GitHub Actions executa os testes, gera o relatório de cobertura com o JaCoCo e envia a análise ao SonarQube Cloud. A publicação depende da aprovação do Quality Gate.
+- O Bootstrap valida os manifestos Kubernetes com o Kubeconform e a Notification Lambda executa os testes com `unittest`. Os workflows desses dois repositórios não incluem o scanner do SonarQube Cloud.
+
+### Ordem de provisionamento e publicação
+
+1. Confira os [pré-requisitos do ambiente](infra/README.md#preparação-do-ambiente) e prepare o backend S3.
+2. Aplique [01-network](infra/01-network/) e [02-databases](infra/02-databases/), depois inicialize os bancos e os segredos.
+3. Aplique, nesta ordem, [03-messaging](infra/03-messaging/), [04-security-edge](infra/04-security-edge/) e [05-compute-eks](infra/05-compute-eks/).
+4. Publique as imagens e o ZIP da Lambda e execute o [CD do Kubernetes](k8s/README.md#publicar-pelo-github-actions).
+5. Reaplique [04-security-edge](infra/04-security-edge/) com o listener e, após validar a entrega, habilite o consumidor em [05-compute-eks](infra/05-compute-eks/).
