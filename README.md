@@ -60,6 +60,16 @@ O Register e a Lambda leem `ourcar-shop/prod/notification-smtp` no Secrets Manag
 
 ## Compra e SAGA orquestrada
 
+### Por que escolhi a SAGA orquestrada?
+
+A compra envolve três serviços com bancos próprios. O Sales registra o pedido, o Inventory reserva o veículo e o Payment processa a cobrança. Escolhi a SAGA porque cada serviço pode concluir sua transação local e, se uma etapa falhar, compensar as operações já realizadas.
+
+Preferi a orquestração à coreografia porque a ordem das compensações depende do estágio da compra. Se o comprador desistir após o pagamento, por exemplo, o Orchestrator aguarda a confirmação do estorno ou da ausência de cobrança antes de liberar o veículo e, só então, solicita o cancelamento do pedido.
+
+Minha familiaridade com a implementação de orquestradores também pesou na escolha. Centralizar a máquina de estados no Orchestrator facilita acompanhar cada compra pelo `sagaId`, identificar pendências e testar cenários de falha sem distribuir as regras do fluxo entre os serviços.
+
+### Máquina de estados da compra
+
 ```mermaid
 stateDiagram-v2
   [*] --> STARTED: pedido de comprador autenticado
@@ -74,7 +84,9 @@ stateDiagram-v2
   CANCELING --> CANCELED: compensações confirmadas
 ```
 
-A SAGA orquestrada concentra decisões e compensações no Orchestrator. Na coreografia, cada participante teria de reagir aos eventos dos demais. O estado central explicita a ordem das compensações, evita dependências cíclicas e permite rastrear cada decisão por SAGA, correlação e mensagem. Cada participante controla seus dados locais. O Inventory confirma a baixa para vendido antes de o Sales liberar a retirada. A retirada encerra o pedido como REMOVED e a SAGA como COMPLETED.
+O Inventory confirma a venda antes de o Sales liberar a retirada. Quando o administrador registra a retirada, o pedido passa para `REMOVED` e a SAGA para `COMPLETED`.
+
+### Falhas, concorrência e compensações
 
 | Cenário | Resultado |
 | --- | --- |
